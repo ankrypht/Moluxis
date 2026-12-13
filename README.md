@@ -9,24 +9,26 @@
   </p>
 
   <p>
+    <a href="https://play.google.com/store/apps/details?id=com.ankushsarkar.moluxis"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fplay.cuzi.workers.dev%2Fplay%3Fi%3Dcom.ankushsarkar.moluxis%26gl%3Din%26hl%3Den%26l%3DVersion%26m%3D%24version&style=flat&logo=google-play&logoColor=white&color=3DDC84" alt="Play Store Version" /></a>
+    <a href="https://play.google.com/store/apps/details?id=com.ankushsarkar.moluxis"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fplay.cuzi.workers.dev%2Fplay%3Fi%3Dcom.ankushsarkar.moluxis%26gl%3Din%26hl%3Den%26l%3DInstalls%26m%3D%24totalinstalls&style=flat&logo=google-play&logoColor=white&color=0ea5e9" alt="Play Store Total Installs" /></a>
+    <a href="https://play.google.com/store/apps/details?id=com.ankushsarkar.moluxis"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fplay.cuzi.workers.dev%2Fplay%3Fi%3Dcom.ankushsarkar.moluxis%26gl%3Din%26hl%3Den%26l%3DRating%26m%3D%24rating&style=flat&logo=google-play&logoColor=white&color=f59e0b" alt="Play Store Rating" /></a>
+  </p>
+
+  <p>
     <a href="https://github.com/ankrypht/Moluxis/releases/latest"><img src="https://img.shields.io/github/v/release/ankrypht/Moluxis?style=flat&color=10b981&label=Release" alt="Latest Release" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/ankrypht/Moluxis?style=flat&color=6366f1&label=License" alt="License" /></a>
     <a href="https://play.google.com/store/apps/details?id=com.ankushsarkar.moluxis"><img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=flat&logo=android&logoColor=white" alt="Platform" /></a>
     <a href="https://expo.dev"><img src="https://img.shields.io/badge/Expo-SDK%2058-000020?style=flat&logo=expo&logoColor=white" alt="Expo" /></a>
     <a href="https://reactnative.dev"><img src="https://img.shields.io/badge/React%20Native-0.88-61DAFB?style=flat&logo=react&logoColor=black" alt="React Native" /></a>
     <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat&logo=typescript&logoColor=white" alt="TypeScript" /></a>
-    <a href="https://ankrypht.github.io/Moluxis/privacy.html"><img src="https://img.shields.io/badge/Privacy-Policy-blue?style=flat" alt="Privacy Policy" /></a>
+    <a href="https://ankrypht.github.io/Moluxis/privacy.html"><img src="https://img.shields.io/badge/Privacy-Policy-3b82f6?style=flat" alt="Privacy Policy" /></a>
   </p>
 
   <p>
     <a href="https://play.google.com/store/apps/details?id=com.ankushsarkar.moluxis">
-      <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="70" />
+      <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="64" />
     </a>
   </p>
-
-  <a href="https://play.google.com/store/apps/details?id=com.ankushsarkar.moluxis">
-    <img src="https://playbadges.pavi2410.com/badge/full?id=com.ankushsarkar.moluxis&country=in&theme=dark" alt="Google Play Store Details" />
-  </a>
 </div>
 
 ---
