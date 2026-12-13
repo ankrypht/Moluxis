@@ -636,22 +636,19 @@ Features taking full advantage of the Android operating system to make Moluxis f
 #### Technical Implementation Blueprint
 
 ##### Step 1: Install Dependency
+
 ```bash
 npx expo install expo-in-app-updates
 ```
 
 ##### Step 2: Update Service Layer (`src/services/updates/playUpdateService.ts`)
+
 ```typescript
 import * as ExpoInAppUpdates from "expo-in-app-updates";
 import { checkForAppUpdate } from "./appUpdateChecker";
 
 export type PlayUpdateState =
-  | "idle"
-  | "checking"
-  | "available"
-  | "downloading"
-  | "downloaded"
-  | "failed";
+  "idle" | "checking" | "available" | "downloading" | "downloaded" | "failed";
 
 export interface PlayUpdateProgress {
   bytesDownloaded: number;
@@ -659,7 +656,9 @@ export interface PlayUpdateProgress {
   progressPercent: number;
 }
 
-export const startPlayInAppUpdate = async (isImmediate = false): Promise<boolean> => {
+export const startPlayInAppUpdate = async (
+  isImmediate = false,
+): Promise<boolean> => {
   try {
     const updateInfo = await ExpoInAppUpdates.checkUpdate();
     if (updateInfo.updateAvailable) {
@@ -667,7 +666,10 @@ export const startPlayInAppUpdate = async (isImmediate = false): Promise<boolean
       return true;
     }
   } catch (error) {
-    console.warn("[PlayInAppUpdates] Play Core unavailable, falling back to GitHub API:", error);
+    console.warn(
+      "[PlayInAppUpdates] Play Core unavailable, falling back to GitHub API:",
+      error,
+    );
     // Graceful fallback to existing GitHub release check + modal
     await checkForAppUpdate({ bypassCooldown: true });
   }
@@ -678,17 +680,22 @@ export const completePlayFlexibleUpdate = async (): Promise<void> => {
   try {
     await ExpoInAppUpdates.completeUpdate();
   } catch (error) {
-    console.error("[PlayInAppUpdates] Failed to complete flexible update:", error);
+    console.error(
+      "[PlayInAppUpdates] Failed to complete flexible update:",
+      error,
+    );
   }
 };
 ```
 
 ##### Step 3: Wire into Notification & Update Engine (`useNotificationsAndUpdates.ts`)
+
 - Subscribe to download progress events when a flexible update is in flight.
 - Expose `playUpdateStatus` and `completeFlexibleUpdate` to the root `HomeScreen` for displaying the bottom completion banner.
 - Add an **"Update In-App"** primary action in `UpdateAvailableModal.tsx` while keeping the external Google Play deep link as secondary fallback.
 
 ##### Step 4: Testing & QA via Internal App Sharing
+
 - Play Core in-app update flows cannot be fully triggered from local unsigned debug builds.
 - Testing will be conducted by publishing incremental `versionCode` builds to **Google Play Internal App Sharing** or the **Internal Testing Track**.
 - `DevTestModal.tsx` will include simulated in-app update states (`Simulate Flexible Download`, `Simulate Downloaded Ready`) to verify UI transitions offline.
