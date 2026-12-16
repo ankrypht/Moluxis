@@ -99,6 +99,34 @@ describe("compoundStorage", () => {
       expect(AsyncStorage.getItem).not.toHaveBeenCalled();
     });
 
+    it("reads AsyncStorage instead of overwriting persisted history when passed an unhydrated empty array", async () => {
+      mockStorageMap.set(
+        HISTORY_STORAGE_KEY,
+        JSON.stringify([
+          { name: "PersistedMolecule", formula: "CH4", timestamp: 1000 },
+        ]),
+      );
+
+      const updated = await addRecentHistory({ name: "Caffeine" }, []);
+
+      expect(updated).toHaveLength(2);
+      expect(updated[0].name).toBe("Caffeine");
+      expect(updated[1].name).toBe("PersistedMolecule");
+      expect(AsyncStorage.getItem).toHaveBeenCalledWith(HISTORY_STORAGE_KEY);
+    });
+
+    it("skips AsyncStorage.getItem when passed [] after storage is already hydrated", async () => {
+      mockStorageMap.set(HISTORY_STORAGE_KEY, JSON.stringify([]));
+      await getRecentHistory();
+      (AsyncStorage.getItem as jest.Mock).mockClear();
+
+      const updated = await addRecentHistory({ name: "Caffeine" }, []);
+
+      expect(updated).toHaveLength(1);
+      expect(updated[0].name).toBe("Caffeine");
+      expect(AsyncStorage.getItem).not.toHaveBeenCalled();
+    });
+
     it("deduplicates case-insensitively and moves recent item to front", async () => {
       await addRecentHistory({ name: "Caffeine", formula: "C8H10N4O2" });
       await addRecentHistory({ name: "Aspirin", formula: "C9H8O4" });

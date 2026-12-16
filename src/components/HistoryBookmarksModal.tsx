@@ -18,6 +18,7 @@ import {
 import { useScaleMetrics } from "../utils/scaling";
 import { ChemicalFormula } from "./ChemicalFormula";
 import { formatRelativeTime } from "../utils/formatTime";
+import { normalizeCompoundName } from "../utils/compound";
 import {
   triggerSelectionHaptic,
   triggerImpactLight,
@@ -281,13 +282,12 @@ export const HistoryBookmarksModal: React.FC<HistoryBookmarksModalProps> =
         ],
       );
 
-      const keyExtractor = useCallback(
-        (item: SavedCompoundItem) =>
-          item.cid
-            ? `cid-${item.cid}`
-            : `name-${item.name.trim().toLowerCase()}`,
-        [],
-      );
+      const keyExtractor = useCallback((item: SavedCompoundItem) => {
+        const normalizedName = normalizeCompoundName(item.name);
+        return item.cid
+          ? `cid-${item.cid}-${normalizedName}`
+          : `name-${normalizedName}`;
+      }, []);
 
       const renderEmptyState = useCallback(() => {
         const isHist = activeTab === "history";

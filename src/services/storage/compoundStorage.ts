@@ -10,6 +10,7 @@ const MAX_BOOKMARKS_ITEMS = 100;
 
 let pendingHistoryToWrite: SavedCompoundItem[] | null = null;
 let historyWriteTimer: ReturnType<typeof setTimeout> | null = null;
+let hasHydratedHistory = false;
 
 // Auto-flush pending search history when app transitions to background or inactive
 if (typeof AppState !== "undefined" && AppState?.addEventListener) {
@@ -51,6 +52,7 @@ export function _resetCompoundStorageForTests(): void {
     historyWriteTimer = null;
   }
   pendingHistoryToWrite = null;
+  hasHydratedHistory = false;
 }
 
 /**
@@ -62,6 +64,7 @@ export async function getRecentHistory(): Promise<SavedCompoundItem[]> {
   }
   try {
     const raw = await AsyncStorage.getItem(HISTORY_STORAGE_KEY);
+    hasHydratedHistory = true;
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -102,11 +105,15 @@ export async function addRecentHistory(
 
   let current: SavedCompoundItem[] = [];
   try {
-    current = currentHistory
+    const canUseInMemoryHistory =
+      Array.isArray(currentHistory) &&
+      (currentHistory.length > 0 || hasHydratedHistory);
+    current = canUseInMemoryHistory
       ? currentHistory
       : pendingHistoryToWrite
         ? pendingHistoryToWrite
         : await getRecentHistory();
+    hasHydratedHistory = true;
     const normalizedName = normalizeCompoundName(item.name);
 
     // Check if an existing entry has more details like formula/cid
@@ -184,6 +191,7 @@ export async function clearRecentHistory(): Promise<void> {
     historyWriteTimer = null;
   }
   pendingHistoryToWrite = null;
+  hasHydratedHistory = true;
 
   try {
     await AsyncStorage.removeItem(HISTORY_STORAGE_KEY);

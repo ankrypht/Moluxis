@@ -267,4 +267,47 @@ describe("HistoryBookmarksModal", () => {
 
     expect(mockOnClose).toHaveBeenCalled();
   });
+
+  it("renders alias entries sharing the same CID without duplicate key warnings", () => {
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const aliasHistory = [
+      {
+        name: "Paracetamol",
+        formula: "C8H9NO2",
+        cid: "1983",
+        timestamp: Date.now() - 1000,
+      },
+      {
+        name: "Acetaminophen",
+        formula: "C8H9NO2",
+        cid: "1983",
+        timestamp: Date.now() - 2000,
+      },
+    ];
+
+    const { getByText } = render(
+      <HistoryBookmarksModal
+        visible={true}
+        onClose={mockOnClose}
+        onSelectCompound={mockOnSelectCompound}
+        history={aliasHistory}
+        bookmarks={[]}
+        onToggleBookmark={mockOnToggleBookmark}
+        onRemoveHistoryItem={mockOnRemoveHistoryItem}
+        onRemoveBookmarkItem={mockOnRemoveBookmarkItem}
+        onClearHistory={mockOnClearHistory}
+        onClearBookmarks={mockOnClearBookmarks}
+        isBookmarked={mockIsBookmarked}
+        styles={styles}
+      />,
+    );
+
+    expect(getByText("Paracetamol")).toBeTruthy();
+    expect(getByText("Acetaminophen")).toBeTruthy();
+    const duplicateKeyCalls = errorSpy.mock.calls.filter((args) =>
+      args.some((arg) => String(arg).includes("same key")),
+    );
+    expect(duplicateKeyCalls).toHaveLength(0);
+    errorSpy.mockRestore();
+  });
 });

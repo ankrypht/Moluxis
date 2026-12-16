@@ -106,4 +106,48 @@ describe("useCompoundHistoryAndBookmarks", () => {
     });
     expect(result.current.bookmarks).toEqual([]);
   });
+
+  it("preserves disk history if addHistory is called before initial mount hydration resolves", async () => {
+    let resolveInitialHistory: (
+      items: { name: string; timestamp: number }[],
+    ) => void = () => {};
+    const slowHistoryPromise = new Promise<
+      { name: string; timestamp: number }[]
+    >((resolve) => {
+      resolveInitialHistory = resolve;
+    });
+
+    jest
+      .spyOn(compoundStorage, "getRecentHistory")
+      .mockReturnValueOnce(slowHistoryPromise);
+    jest.spyOn(compoundStorage, "getBookmarks").mockResolvedValueOnce([]);
+
+    const mergedHistory = [
+      { name: "Dopamine", timestamp: 2000 },
+      { name: "Caffeine", timestamp: 1000 },
+    ];
+    const addSpy = jest
+      .spyOn(compoundStorage, "addRecentHistory")
+      .mockResolvedValueOnce(mergedHistory);
+
+    const { result } = renderHook(() => useCompoundHistoryAndBookmarks());
+    expect(result.current.isLoadingStorage).toBe(true);
+
+    // Simulate fast tap / deep link before disk history finishes hydrating
+    await act(async () => {
+      await result.current.addHistory({ name: "Dopamine" }, []);
+    });
+
+    // Should NOT pass unhydrated [] to addRecentHistory
+    expect(addSpy).toHaveBeenCalledWith({ name: "Dopamine" }, undefined);
+    expect(result.current.history).toEqual(mergedHistory);
+
+    // Resolve the initial load late; should finish loading without clobbering mergedHistory
+    await act(async () => {
+      resolveInitialHistory([{ name: "Caffeine", timestamp: 1000 }]);
+    });
+
+    expect(result.current.isLoadingStorage).toBe(false);
+    expect(result.current.history).toEqual(mergedHistory);
+  });
 });

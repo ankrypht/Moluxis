@@ -327,6 +327,7 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
   const {
     history,
     bookmarks,
+    isLoadingStorage,
     addHistory,
     removeHistory,
     clearHistory,
@@ -344,11 +345,14 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
     handleAtomPicked,
   } = useMeasurementStatus();
 
-  // Automatically record inspected compounds in search history
+  // Automatically record inspected compounds in search history once storage has hydrated
   const lastRecordedNameRef = useRef<string | null>(null);
   useEffect(() => {
     if (!moleculeData) {
       lastRecordedNameRef.current = null;
+      return;
+    }
+    if (isLoadingStorage) {
       return;
     }
     if (
@@ -366,7 +370,7 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
         history,
       );
     }
-  }, [moleculeData, addHistory, history]);
+  }, [moleculeData, isLoadingStorage, addHistory, history]);
 
   const isCurrentBookmarked = Boolean(
     moleculeData?.name && isBookmarked(moleculeData.name),

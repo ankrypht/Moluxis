@@ -40,6 +40,7 @@ export const useCompoundHistoryAndBookmarks =
     const [isLoadingStorage, setIsLoadingStorage] = useState(true);
     const mutationVersionRef = useRef(0);
     const isMountedRef = useRef(true);
+    const isHydratedRef = useRef(false);
 
     const refresh = useCallback(async () => {
       const currentVersion = ++mutationVersionRef.current;
@@ -48,6 +49,7 @@ export const useCompoundHistoryAndBookmarks =
           getRecentHistory(),
           getBookmarks(),
         ]);
+        isHydratedRef.current = true;
         if (
           isMountedRef.current &&
           currentVersion === mutationVersionRef.current
@@ -58,10 +60,7 @@ export const useCompoundHistoryAndBookmarks =
       } catch (error) {
         console.warn("Error refreshing history and bookmarks:", error);
       } finally {
-        if (
-          isMountedRef.current &&
-          currentVersion === mutationVersionRef.current
-        ) {
+        if (isMountedRef.current) {
           setIsLoadingStorage(false);
         }
       }
@@ -76,20 +75,18 @@ export const useCompoundHistoryAndBookmarks =
             getRecentHistory(),
             getBookmarks(),
           ]);
+          isHydratedRef.current = true;
           if (
             isMountedRef.current &&
             currentVersion === mutationVersionRef.current
           ) {
             setHistory(savedHistory);
             setBookmarks(savedBookmarks);
-            setIsLoadingStorage(false);
           }
         } catch (error) {
           console.warn("Error refreshing history and bookmarks:", error);
-          if (
-            isMountedRef.current &&
-            currentVersion === mutationVersionRef.current
-          ) {
+        } finally {
+          if (isMountedRef.current) {
             setIsLoadingStorage(false);
           }
         }
@@ -114,8 +111,12 @@ export const useCompoundHistoryAndBookmarks =
         if (!item.name || !item.name.trim()) return;
         mutationVersionRef.current++;
         try {
-          const base = inMemoryHistory ?? historyRef.current;
+          // Do not pass unhydrated [] before initial disk load finishes
+          const base = isHydratedRef.current
+            ? (inMemoryHistory ?? historyRef.current)
+            : undefined;
           const updated = await addRecentHistory(item, base);
+          isHydratedRef.current = true;
           if (isMountedRef.current) {
             setHistory(updated);
           }
