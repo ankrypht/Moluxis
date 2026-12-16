@@ -1,5 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import pkg from "../../../../package.json";
+import { getInstalledAppVersion } from "../appUpdateChecker";
 import {
+  CURRENT_RELEASE_NOTES,
   LAST_SEEN_VERSION_KEY,
   checkVersionAndTriggerNotice,
   markCurrentVersionSeen,
@@ -11,13 +14,20 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
 }));
 
 jest.mock("../appUpdateChecker", () => ({
-  getInstalledAppVersion: jest.fn(() => "2.1.1"),
+  getInstalledAppVersion: jest.fn(),
 }));
 
 describe("updateNoticeService", () => {
+  const currentVersion = CURRENT_RELEASE_NOTES.version;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    (getInstalledAppVersion as jest.Mock).mockReturnValue(currentVersion);
     (AsyncStorage.getItem as jest.Mock).mockResolvedValue(null);
+  });
+
+  it("matches package.json version with CURRENT_RELEASE_NOTES.version", () => {
+    expect(CURRENT_RELEASE_NOTES.version).toBe(pkg.version);
   });
 
   describe("checkVersionAndTriggerNotice", () => {
@@ -26,7 +36,7 @@ describe("updateNoticeService", () => {
       expect(res.shouldShowModal).toBe(false);
       expect(AsyncStorage.setItem).toHaveBeenCalledWith(
         LAST_SEEN_VERSION_KEY,
-        "2.1.1",
+        currentVersion,
       );
     });
 
@@ -34,20 +44,20 @@ describe("updateNoticeService", () => {
       (AsyncStorage.getItem as jest.Mock).mockResolvedValue("2.0.4");
       const res = await checkVersionAndTriggerNotice();
       expect(res.shouldShowModal).toBe(true);
-      expect(res.releaseNotes.version).toBe("2.2.0");
+      expect(res.releaseNotes.version).toBe(currentVersion);
     });
 
     it("does not trigger modal when version matches lastSeenVersion", async () => {
-      (AsyncStorage.getItem as jest.Mock).mockResolvedValue("2.1.1");
+      (AsyncStorage.getItem as jest.Mock).mockResolvedValue(currentVersion);
       const res = await checkVersionAndTriggerNotice();
       expect(res.shouldShowModal).toBe(false);
     });
 
     it("persists seen version in markCurrentVersionSeen", async () => {
-      await markCurrentVersionSeen("2.2.0");
+      await markCurrentVersionSeen(currentVersion);
       expect(AsyncStorage.setItem).toHaveBeenCalledWith(
         LAST_SEEN_VERSION_KEY,
-        "2.2.0",
+        currentVersion,
       );
     });
   });
