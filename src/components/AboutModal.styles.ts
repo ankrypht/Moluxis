@@ -257,6 +257,10 @@ export const getAboutModalStyles = ({
       color: COLORS.emerald,
       fontWeight: "600",
     },
+    aboutRowDescriptionError: {
+      color: COLORS.danger,
+      fontWeight: "600",
+    },
     aboutFeedbackBlock: {
       paddingHorizontal: scaleSize(13),
       paddingVertical: scaleSize(12),

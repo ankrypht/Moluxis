@@ -626,6 +626,8 @@ export const AboutModal: React.FC<AboutModalProps> = React.memo(
                               styles.aboutRowDescription,
                               updateStatus === "upToDate" &&
                                 styles.aboutRowDescriptionSuccess,
+                              updateStatus === "error" &&
+                                styles.aboutRowDescriptionError,
                             ]}
                           >
                             {getUpdateDescription()}
@@ -637,6 +639,12 @@ export const AboutModal: React.FC<AboutModalProps> = React.memo(
                           name="checkmark-circle"
                           size={18}
                           color={COLORS.emerald}
+                        />
+                      ) : updateStatus === "error" ? (
+                        <Ionicons
+                          name="alert-circle-outline"
+                          size={18}
+                          color={COLORS.danger}
                         />
                       ) : (
                         <Ionicons

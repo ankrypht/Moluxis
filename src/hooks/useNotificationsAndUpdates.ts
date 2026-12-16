@@ -14,6 +14,9 @@ import {
 } from "../services/notifications/notificationService";
 import {
   checkForAppUpdate,
+  checkForAppUpdateWithStatus,
+  compareSemver,
+  getInstalledAppVersion,
   notifyUpdateAvailable,
 } from "../services/updates/appUpdateChecker";
 import { registerBackgroundUpdateTask } from "../services/updates/backgroundUpdateTask";
@@ -67,59 +70,67 @@ export function useNotificationsAndUpdates({
     bookmarksRef.current = bookmarks;
   }, [bookmarks]);
 
+  const onSelectMoleculeRef = useRef(onSelectMolecule);
+  const onOpenBookmarksRef = useRef(onOpenBookmarks);
+  const onOpenCategoryRef = useRef(onOpenCategory);
+  useEffect(() => {
+    onSelectMoleculeRef.current = onSelectMolecule;
+    onOpenBookmarksRef.current = onOpenBookmarks;
+    onOpenCategoryRef.current = onOpenCategory;
+  }, [onSelectMolecule, onOpenBookmarks, onOpenCategory]);
+
   const releaseInfoRef = useRef<AppReleaseInfo | null>(releaseInfo);
   useEffect(() => {
     releaseInfoRef.current = releaseInfo;
   }, [releaseInfo]);
 
   const handledResponseIdsRef = useRef<Set<string>>(new Set());
+  const hasHandledInitialUrlRef = useRef(false);
 
-  const handleDeepLinkUrl = useCallback(
-    (rawUrl: string) => {
-      if (!rawUrl || typeof rawUrl !== "string") return;
-      try {
-        const parsed = Linking.parse(rawUrl);
-        const target = (parsed.hostname || parsed.path || "").toLowerCase();
-        const params = parsed.queryParams || {};
+  const handleDeepLinkUrl = useCallback((rawUrl: string) => {
+    if (!rawUrl || typeof rawUrl !== "string") return;
+    try {
+      const parsed = Linking.parse(rawUrl);
+      const target = (parsed.hostname || parsed.path || "").toLowerCase();
+      const params = parsed.queryParams || {};
 
-        if (target === "molecule" && params.query) {
-          onSelectMolecule(String(params.query));
-          return;
-        }
-
-        if (target === "bookmarks") {
-          onOpenBookmarks();
-          return;
-        }
-
-        if (target === "category" && params.name) {
-          const category = String(params.name).toLowerCase();
-          if (VALID_CATEGORIES.has(category as FeaturedCategoryKey)) {
-            onOpenCategory(category as FeaturedCategoryKey);
-          }
-          return;
-        }
-
-        if (target === "update") {
-          if (releaseInfoRef.current) {
-            setShowUpdateModal(true);
-          } else {
-            checkForAppUpdate({ bypassSnooze: true, bypassCooldown: true })
-              .then((info) => {
-                if (info) {
-                  setReleaseInfo(info);
-                  setShowUpdateModal(true);
-                }
-              })
-              .catch(() => {});
-          }
-        }
-      } catch (error) {
-        console.warn("Failed to handle deep link:", error);
+      if (target === "molecule" && params.query) {
+        onSelectMoleculeRef.current(String(params.query));
+        return;
       }
-    },
-    [onSelectMolecule, onOpenBookmarks, onOpenCategory],
-  );
+
+      if (target === "bookmarks") {
+        onOpenBookmarksRef.current();
+        return;
+      }
+
+      if (target === "category" && params.name) {
+        const category = String(params.name).toLowerCase();
+        if (VALID_CATEGORIES.has(category as FeaturedCategoryKey)) {
+          onOpenCategoryRef.current(category as FeaturedCategoryKey);
+        }
+        return;
+      }
+
+      if (target === "update") {
+        if (releaseInfoRef.current) {
+          setShowUpdateModal(true);
+        } else {
+          checkForAppUpdate({ bypassSnooze: true, bypassCooldown: true })
+            .then((info) => {
+              if (info) {
+                releaseInfoRef.current = info;
+                setReleaseInfo(info);
+                setShowUpdateModal(true);
+              }
+            })
+            .catch(() => {});
+        }
+      }
+    } catch (error) {
+      console.warn("Failed to handle deep link:", error);
+    }
+  }, []);
 
   const handleNotificationResponse = useCallback(
     (response: Notifications.NotificationResponse | null | undefined) => {
@@ -130,8 +141,10 @@ export function useNotificationsAndUpdates({
       }
       handledResponseIdsRef.current.add(responseId);
 
-      const data = response.notification.request.content.data as
-        Record<string, unknown> | undefined;
+      const data = response.notification.request.content.data as Record<
+        string,
+        unknown
+      >;
       if (!data) return;
 
       if (
@@ -139,22 +152,29 @@ export function useNotificationsAndUpdates({
         data.isDevPreview === true &&
         data.type === "APP_UPDATE"
       ) {
-        setReleaseInfo(createMockReleaseInfo());
+        const mockRelease = createMockReleaseInfo();
+        releaseInfoRef.current = mockRelease;
+        setReleaseInfo(mockRelease);
         setShowUpdateModal(true);
         return;
       }
 
-      if (
-        data.type === "APP_UPDATE" &&
-        typeof data.version === "string" &&
-        !releaseInfoRef.current
-      ) {
-        setReleaseInfo({
-          version: data.version,
-          releaseTitle: `Moluxis v${data.version}`,
-          releaseUrl: "https://github.com/ankrypht/Moluxis/releases/latest",
-          isNewer: true,
-        });
+      if (data.type === "APP_UPDATE" && typeof data.version === "string") {
+        const isActuallyNewer =
+          compareSemver(data.version, getInstalledAppVersion()) > 0;
+        if (!isActuallyNewer) {
+          return;
+        }
+        if (!releaseInfoRef.current) {
+          const nextReleaseInfo: AppReleaseInfo = {
+            version: data.version,
+            releaseTitle: `Moluxis v${data.version}`,
+            releaseUrl: "https://github.com/ankrypht/Moluxis/releases/latest",
+            isNewer: true,
+          };
+          releaseInfoRef.current = nextReleaseInfo;
+          setReleaseInfo(nextReleaseInfo);
+        }
       }
 
       if (typeof data.url === "string" && data.url.length > 0) {
@@ -163,14 +183,14 @@ export function useNotificationsAndUpdates({
       }
 
       if (data.type === "OPEN_BOOKMARKS") {
-        onOpenBookmarks();
+        onOpenBookmarksRef.current();
       } else if (typeof data.query === "string" && data.query.trim()) {
-        onSelectMolecule(data.query.trim());
+        onSelectMoleculeRef.current(data.query.trim());
       } else if (data.type === "APP_UPDATE") {
         handleDeepLinkUrl("moluxis://update");
       }
     },
-    [handleDeepLinkUrl, onOpenBookmarks, onSelectMolecule],
+    [handleDeepLinkUrl],
   );
 
   // Startup initialization: channels, permission, spotlight, What's New, and update check
@@ -210,6 +230,7 @@ export function useNotificationsAndUpdates({
           });
           if (!isMounted || !updateInfo) return;
 
+          releaseInfoRef.current = updateInfo;
           setReleaseInfo(updateInfo);
 
           if (granted) {
@@ -256,6 +277,8 @@ export function useNotificationsAndUpdates({
 
   // Listen for notification taps (foreground/background + cold start) and moluxis:// deep links
   useEffect(() => {
+    let isActive = true;
+
     const responseSub = Notifications.addNotificationResponseReceivedListener(
       (response) => {
         handleNotificationResponse(response);
@@ -264,6 +287,7 @@ export function useNotificationsAndUpdates({
 
     Notifications.getLastNotificationResponseAsync()
       .then((lastResponse) => {
+        if (!isActive) return;
         if (lastResponse) {
           handleNotificationResponse(lastResponse);
           Notifications.clearLastNotificationResponseAsync().catch(() => {});
@@ -275,23 +299,32 @@ export function useNotificationsAndUpdates({
       handleDeepLinkUrl(url);
     });
 
-    Linking.getInitialURL()
-      .then((initialUrl) => {
-        if (initialUrl) {
-          handleDeepLinkUrl(initialUrl);
-        }
-      })
-      .catch(() => {});
+    if (!hasHandledInitialUrlRef.current) {
+      Linking.getInitialURL()
+        .then((initialUrl) => {
+          if (!isActive || hasHandledInitialUrlRef.current) return;
+          hasHandledInitialUrlRef.current = true;
+          if (initialUrl) {
+            handleDeepLinkUrl(initialUrl);
+          }
+        })
+        .catch(() => {});
+    }
 
     return () => {
+      isActive = false;
       responseSub.remove();
       linkingSub.remove();
     };
-  }, [handleNotificationResponse, handleDeepLinkUrl]);
+    // Callbacks read latest references via refs so initial URL is never replayed on state updates
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Dev & programmatic controls
   const openPreviewUpdateModal = useCallback(() => {
-    setReleaseInfo(createMockReleaseInfo());
+    const mockRelease = createMockReleaseInfo();
+    releaseInfoRef.current = mockRelease;
+    setReleaseInfo(mockRelease);
     setShowUpdateModal(true);
   }, []);
 
@@ -301,15 +334,20 @@ export function useNotificationsAndUpdates({
   }, []);
 
   const runLiveUpdateCheck = useCallback(async () => {
-    const info = await checkForAppUpdate({
+    const result = await checkForAppUpdateWithStatus({
       bypassSnooze: true,
       bypassCooldown: true,
     });
-    if (info) {
-      setReleaseInfo(info);
-      setShowUpdateModal(true);
+    if (result.status === "error") {
+      throw result.error;
     }
-    return info;
+    if (result.status === "available") {
+      releaseInfoRef.current = result.releaseInfo;
+      setReleaseInfo(result.releaseInfo);
+      setShowUpdateModal(true);
+      return result.releaseInfo;
+    }
+    return null;
   }, []);
 
   const refreshVersionNotice = useCallback(async () => {

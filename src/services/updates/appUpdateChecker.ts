@@ -61,19 +61,27 @@ export interface CheckForUpdateOptions {
   signal?: AbortSignal;
 }
 
+export type AppUpdateCheckResult =
+  | { status: "available"; releaseInfo: AppReleaseInfo }
+  | { status: "upToDate" }
+  | { status: "error"; error: Error };
+
 /**
- * Fetch latest release from GitHub Releases API and check if a newer version exists.
+ * Fetch latest release from GitHub Releases API and return a discriminated status
+ * distinguishing newer release, up-to-date/skipped, and network/HTTP/timeout errors.
  */
-export async function checkForAppUpdate(
+export async function checkForAppUpdateWithStatus(
   options: CheckForUpdateOptions = {},
-): Promise<AppReleaseInfo | null> {
+): Promise<AppUpdateCheckResult> {
   if (isUpdateCheckDisabled()) {
-    return null;
+    return { status: "upToDate" };
   }
 
   if (options.signal?.aborted) {
-    return null;
+    return { status: "upToDate" };
   }
+
+  let timedOut = false;
 
   try {
     if (!options.bypassCooldown) {
@@ -84,7 +92,7 @@ export async function checkForAppUpdate(
           Number.isFinite(parsed) &&
           Date.now() - parsed < UPDATE_CHECK_COOLDOWN_MS
         ) {
-          return null;
+          return { status: "upToDate" };
         }
       }
     }
@@ -94,7 +102,7 @@ export async function checkForAppUpdate(
       if (snoozedUntil) {
         const parsed = parseInt(snoozedUntil, 10);
         if (Number.isFinite(parsed) && Date.now() < parsed) {
-          return null;
+          return { status: "upToDate" };
         }
       }
     }
@@ -104,10 +112,10 @@ export async function checkForAppUpdate(
     if (options.signal) {
       options.signal.addEventListener("abort", onParentAbort);
     }
-    const timeoutId = setTimeout(
-      () => controller.abort(),
-      UPDATE_FETCH_TIMEOUT_MS,
-    );
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, UPDATE_FETCH_TIMEOUT_MS);
 
     let response: Response;
     try {
@@ -125,38 +133,73 @@ export async function checkForAppUpdate(
       }
     }
 
-    // Record check timestamp so future startup checks respect the cooldown
-    await AsyncStorage.setItem(LAST_UPDATE_CHECK_KEY, Date.now().toString());
+    if (!response.ok) {
+      return {
+        status: "error",
+        error: new Error(`GitHub API returned HTTP ${response.status}`),
+      };
+    }
 
-    if (!response.ok) return null;
+    // Record check timestamp after a valid HTTP response so future startup checks respect cooldown
+    await AsyncStorage.setItem(LAST_UPDATE_CHECK_KEY, Date.now().toString());
 
     const data = await response.json();
     const rawTag = typeof data.tag_name === "string" ? data.tag_name : "";
     const latestVersion = rawTag.replace(/^v/i, "").trim();
-    if (!latestVersion) return null;
+    if (!latestVersion) {
+      return {
+        status: "error",
+        error: new Error(
+          "Release metadata did not include a valid version tag",
+        ),
+      };
+    }
 
     const currentVersion = getInstalledAppVersion();
     if (compareSemver(latestVersion, currentVersion) <= 0) {
-      return null;
+      return { status: "upToDate" };
     }
 
     return {
-      version: latestVersion,
-      releaseTitle:
-        (typeof data.name === "string" && data.name.trim()) ||
-        `Moluxis v${latestVersion}`,
-      releaseUrl:
-        (typeof data.html_url === "string" && data.html_url) ||
-        `https://github.com/${GITHUB_REPO}/releases/latest`,
-      isNewer: true,
+      status: "available",
+      releaseInfo: {
+        version: latestVersion,
+        releaseTitle:
+          (typeof data.name === "string" && data.name.trim()) ||
+          `Moluxis v${latestVersion}`,
+        releaseUrl:
+          (typeof data.html_url === "string" && data.html_url) ||
+          `https://github.com/${GITHUB_REPO}/releases/latest`,
+        isNewer: true,
+      },
     };
-  } catch (error: any) {
-    if (error?.name === "AbortError" || options.signal?.aborted) {
-      return null;
+  } catch (error: unknown) {
+    if (options.signal?.aborted) {
+      return { status: "upToDate" };
+    }
+    if (timedOut || (error instanceof Error && error.name === "AbortError")) {
+      return {
+        status: "error",
+        error: new Error("Update check timed out"),
+      };
     }
     console.warn("Update check failed:", error);
-    return null;
+    return {
+      status: "error",
+      error: error instanceof Error ? error : new Error(String(error)),
+    };
   }
+}
+
+/**
+ * Fetch latest release from GitHub Releases API and check if a newer version exists.
+ * Returns null when up-to-date, skipped, or on error (suitable for silent background checks).
+ */
+export async function checkForAppUpdate(
+  options: CheckForUpdateOptions = {},
+): Promise<AppReleaseInfo | null> {
+  const result = await checkForAppUpdateWithStatus(options);
+  return result.status === "available" ? result.releaseInfo : null;
 }
 
 /**

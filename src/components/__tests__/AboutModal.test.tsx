@@ -195,10 +195,11 @@ describe("AboutModal Component", () => {
     });
   });
 
-  it("shows retry message when update check throws", async () => {
+  it("shows retry message when update check throws and recovers on retry", async () => {
     const onCheckForUpdates = jest
       .fn()
-      .mockRejectedValue(new Error("Network error"));
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValueOnce(null);
 
     const { getByTestId, getByText } = render(
       <AboutModal
@@ -215,6 +216,14 @@ describe("AboutModal Component", () => {
 
     await waitFor(() => {
       expect(getByText(/Couldn't check right now/)).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(getByTestId("about-check-updates-row"));
+    });
+
+    await waitFor(() => {
+      expect(getByText(/You're on the latest version/)).toBeTruthy();
     });
   });
 

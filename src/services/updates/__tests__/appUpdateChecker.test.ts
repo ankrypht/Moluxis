@@ -7,6 +7,7 @@ import {
   NOTIFIED_UPDATE_VERSION_KEY,
   SNOOZE_UPDATE_KEY,
   checkForAppUpdate,
+  checkForAppUpdateWithStatus,
   compareSemver,
   notifyUpdateAvailable,
   openUpdateDestination,
@@ -172,6 +173,112 @@ describe("appUpdateChecker", () => {
         status: 404,
       });
       expect(await checkForAppUpdate()).toBeNull();
+    });
+  });
+
+  describe("checkForAppUpdateWithStatus", () => {
+    it("returns available status when a newer release exists", async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          tag_name: "v2.3.0",
+          name: "Moluxis 2.3.0",
+          html_url: "https://github.com/ankrypht/Moluxis/releases/tag/v2.3.0",
+        }),
+      });
+
+      const result = await checkForAppUpdateWithStatus({
+        bypassCooldown: true,
+        bypassSnooze: true,
+      });
+      expect(result).toEqual({
+        status: "available",
+        releaseInfo: {
+          version: "2.3.0",
+          releaseTitle: "Moluxis 2.3.0",
+          releaseUrl: "https://github.com/ankrypht/Moluxis/releases/tag/v2.3.0",
+          isNewer: true,
+        },
+      });
+    });
+
+    it("returns upToDate status when installed version matches latest", async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ tag_name: "v2.1.1" }),
+      });
+
+      const result = await checkForAppUpdateWithStatus({
+        bypassCooldown: true,
+        bypassSnooze: true,
+      });
+      expect(result).toEqual({ status: "upToDate" });
+    });
+
+    it("returns error status on non-OK HTTP responses without saving cooldown timestamp", async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+      });
+
+      const result = await checkForAppUpdateWithStatus({
+        bypassCooldown: true,
+        bypassSnooze: true,
+      });
+      expect(result.status).toBe("error");
+      if (result.status === "error") {
+        expect(result.error.message).toContain("503");
+      }
+      expect(AsyncStorage.setItem).not.toHaveBeenCalledWith(
+        LAST_UPDATE_CHECK_KEY,
+        expect.any(String),
+      );
+    });
+
+    it("returns error status when network request rejects offline", async () => {
+      const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+      global.fetch = jest.fn().mockRejectedValue(new Error("Network offline"));
+
+      const result = await checkForAppUpdateWithStatus({
+        bypassCooldown: true,
+        bypassSnooze: true,
+      });
+      expect(result).toEqual({
+        status: "error",
+        error: expect.objectContaining({ message: "Network offline" }),
+      });
+      warnSpy.mockRestore();
+    });
+
+    it("returns error status when request times out internally", async () => {
+      jest.useFakeTimers();
+      try {
+        global.fetch = jest.fn(
+          (_url: string, init?: { signal?: AbortSignal }) =>
+            new Promise((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () => {
+                const err = new Error("Aborted");
+                err.name = "AbortError";
+                reject(err);
+              });
+            }),
+        ) as unknown as typeof fetch;
+
+        const promise = checkForAppUpdateWithStatus({
+          bypassCooldown: true,
+          bypassSnooze: true,
+        });
+        await jest.advanceTimersByTimeAsync(9000);
+        const result = await promise;
+        expect(result).toEqual({
+          status: "error",
+          error: expect.objectContaining({
+            message: "Update check timed out",
+          }),
+        });
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 
