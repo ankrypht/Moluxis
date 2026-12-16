@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.2.2](https://github.com/ankrypht/Moluxis/compare/v2.2.1...v2.2.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **cache:** migrate molecule disk cache to per-CID files with byte quotas ([d0aaffb](https://github.com/ankrypht/Moluxis/commit/d0aaffba79bd705cf502e8c241e638b4a880ca20))
+* **storage:** prevent cold-start history overwrite and dedupe FlatList alias keys ([e69cc33](https://github.com/ankrypht/Moluxis/commit/e69cc3358a39b513aa299f22afdc606b6d483cfc))
+* **updates:** fix deep-link replay, offline update tap, and update error UI ([fe2621f](https://github.com/ankrypht/Moluxis/commit/fe2621f02d4a473a5c07c3cb4cfc165fd525424a))
+
 ## [2.2.1](https://github.com/ankrypht/Moluxis/compare/v2.2.0...v2.2.1) (2026-11-20)
 
 
