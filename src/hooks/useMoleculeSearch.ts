@@ -201,7 +201,7 @@ export const useMoleculeSearch = () => {
         cacheMoleculeInRam(normalizedTerm, result);
 
         // Store in Tier 2 Disk cache in background
-        saveCachedMolecule(result).catch(() => {});
+        saveCachedMolecule(result, false, trimmedTerm).catch(() => {});
 
         setMoleculeData(result);
         // Successful search!

@@ -2,6 +2,7 @@ import { renderHook, act } from "@testing-library/react-native";
 import { Keyboard } from "react-native";
 import { Alert } from "../../components/CustomAlert";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as FileSystem from "expo-file-system/legacy";
 import {
   useMoleculeSearch,
   clearMoleculeCache,
@@ -337,22 +338,33 @@ describe("useMoleculeSearch", () => {
 
       (AsyncStorage.getItem as jest.Mock).mockImplementation(
         async (key: string) => {
+          if (key.includes("migrated")) {
+            return "1";
+          }
           if (key.includes("index")) {
             return JSON.stringify([
               {
+                canonicalKey: "cid:555",
+                fileName: "cid_555.json",
                 name: "disk_molecule",
                 normalizedName: "disk_molecule",
+                aliases: ["disk_molecule"],
                 cid: "555",
+                byteSize: 200,
                 lastAccessedAt: Date.now(),
                 isPinned: false,
               },
             ]);
           }
-          if (key.includes("disk_molecule")) {
-            return JSON.stringify(diskMolecule);
-          }
           return null;
         },
+      );
+      (FileSystem.getInfoAsync as jest.Mock).mockResolvedValueOnce({
+        exists: true,
+        isDirectory: false,
+      });
+      (FileSystem.readAsStringAsync as jest.Mock).mockResolvedValueOnce(
+        JSON.stringify(diskMolecule),
       );
 
       const { result } = renderHook(() => useMoleculeSearch());

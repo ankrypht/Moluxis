@@ -81,3 +81,21 @@ jest.mock("react-native-safe-area-context", () => {
     useSafeAreaInsets: () => inset,
   };
 });
+
+// Default mock for expo-file-system/legacy with cacheDirectory populated
+jest.mock("expo-file-system/legacy", () => ({
+  cacheDirectory: "file:///mock-cache/",
+  documentDirectory: "file:///mock-docs/",
+  makeDirectoryAsync: jest.fn().mockResolvedValue(undefined),
+  writeAsStringAsync: jest.fn().mockResolvedValue(undefined),
+  readAsStringAsync: jest.fn().mockResolvedValue(""),
+  deleteAsync: jest.fn().mockResolvedValue(undefined),
+  getInfoAsync: jest
+    .fn()
+    .mockResolvedValue({ exists: false, isDirectory: false }),
+  readDirectoryAsync: jest.fn().mockResolvedValue([]),
+  EncodingType: {
+    Base64: "base64",
+    UTF8: "utf8",
+  },
+}));
