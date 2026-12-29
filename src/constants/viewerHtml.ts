@@ -3,21 +3,19 @@ import { ATOM_MESH_COLORS, COLORS } from "./colors";
 let cachedViewerHtml: string | null = null;
 let cachedViewerSource: { html: string; baseUrl: string } | null = null;
 
-function buildViewerHtml(threeDmolScript: string): string {
+function buildViewerHtml(): string {
   return `
 <!DOCTYPE html>
 <html>
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src *; worker-src blob:; child-src blob:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:///android_asset/3Dmol-min.js 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src *; worker-src blob:; child-src blob:;">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
     /* Dark Theme Background */
     body, html { margin: 0; padding: 0; height: 100%; overflow: hidden; background-color: ${COLORS.background}; }
     #container { width: 100%; height: 100%; position: relative; }
   </style>
-  <script>
-${threeDmolScript}
-  </script>
+  <script src="file:///android_asset/3Dmol-min.js"></script>
 </head>
 <body>
   <div id="container"></div>
@@ -43,6 +41,17 @@ ${threeDmolScript}
         window.cancelAnimationFrame(labelAnimationFrameId);
         labelAnimationFrameId = null;
       }
+    }
+
+    function clearElementLabels() {
+      if (viewer) {
+        for (let i = 0; i < elementLabels.length; i++) {
+          try {
+            viewer.removeLabel(elementLabels[i]);
+          } catch (e) {}
+        }
+      }
+      elementLabels = [];
     }
 
     let animationFrameId = null;
@@ -194,14 +203,7 @@ ${threeDmolScript}
         viewer.setStyle({}, styleObj);
         
         cancelLabelBatch();
-
-        // Remove only element labels, preserving any active measurement labels
-        for (let i = 0; i < elementLabels.length; i++) {
-          try {
-            viewer.removeLabel(elementLabels[i]);
-          } catch (e) {}
-        }
-        elementLabels = [];
+        clearElementLabels();
 
         if (showLabels && currentModel) {
           let atoms = currentModel.selectedAtoms({});
@@ -209,8 +211,12 @@ ${threeDmolScript}
           if (maxLabels > 0) {
             let currentBatchId = labelGeneration;
             let currentIndex = 0;
+            let isInitialBatch = true;
 
             function processLabelBatch() {
+              let isInitialSyncCall = isInitialBatch;
+              isInitialBatch = false;
+
               if (currentBatchId !== labelGeneration || !viewer || !currentModel) {
                 labelAnimationFrameId = null;
                 return;
@@ -234,7 +240,9 @@ ${threeDmolScript}
               }
 
               currentIndex = chunkEnd;
-              viewer.render();
+              if (!isInitialSyncCall) {
+                viewer.render();
+              }
 
               if (currentIndex < maxLabels) {
                 labelAnimationFrameId = window.requestAnimationFrame(processLabelBatch);
@@ -247,10 +255,10 @@ ${threeDmolScript}
           }
         }
         
-        viewer.render();
         if (lastMeasurementCall && lastMeasurementCall.atoms && lastMeasurementCall.atoms.length) {
-          drawMeasurements(lastMeasurementCall.mode, lastMeasurementCall.atoms, lastMeasurementCall.label);
+          drawMeasurements(lastMeasurementCall.mode, lastMeasurementCall.atoms, lastMeasurementCall.label, true);
         }
+        viewer.render();
       } catch (e) {
         console.error('Apply style error:', e);
       }
@@ -259,7 +267,7 @@ ${threeDmolScript}
     let lastAtomPickTime = 0;
     const ATOM_PICK_COOLDOWN_MS = 100;
 
-    function setupAtomPicking() {
+    function setupAtomPicking(skipRender) {
       if (!viewer) return;
       try {
         viewer.setClickable({}, isMeasurementMode, function(atom) {
@@ -283,6 +291,9 @@ ${threeDmolScript}
             }));
           }
         });
+        if (!skipRender) {
+          viewer.render();
+        }
       } catch (e) {
         console.error('setupAtomPicking error:', e);
       }
@@ -324,7 +335,7 @@ ${threeDmolScript}
       }
     }
 
-    function clearMeasurementVisuals(preserveState) {
+    function clearMeasurementVisuals(preserveState, skipRender) {
       if (!viewer) return;
       try {
         if (!preserveState) {
@@ -342,16 +353,18 @@ ${threeDmolScript}
           } catch (e) {}
         }
         measurementLabels = [];
-        viewer.render();
+        if (!skipRender) {
+          viewer.render();
+        }
       } catch (e) {
         console.error('clearMeasurementVisuals error:', e);
       }
     }
 
-    function drawMeasurements(mode, atoms, label) {
+    function drawMeasurements(mode, atoms, label, skipRender) {
       if (!viewer || !atoms || !atoms.length) return;
       try {
-        clearMeasurementVisuals(true);
+        clearMeasurementVisuals(true, true);
         lastMeasurementCall = { mode: mode, atoms: atoms, label: label };
 
         const atomColors = ${JSON.stringify(ATOM_MESH_COLORS)};
@@ -445,7 +458,9 @@ ${threeDmolScript}
           if (lbl) measurementLabels.push(lbl);
         }
 
-        viewer.render();
+        if (!skipRender) {
+          viewer.render();
+        }
       } catch (e) {
         console.error('drawMeasurements error:', e);
       }
@@ -464,8 +479,8 @@ ${threeDmolScript}
       try {
         stopAnimation();
         cancelLabelBatch();
-        clearMeasurementVisuals();
-        elementLabels = [];
+        clearMeasurementVisuals(false, true);
+        clearElementLabels();
         viewer.clear();
         
         // If it's a CIF file, assemble the unit cell first
@@ -474,8 +489,8 @@ ${threeDmolScript}
 
         viewer.zoomTo();
         viewer.zoom(0.8); // Zoom out slightly to give padding
+        setupAtomPicking(true);
         applyStyle();
-        setupAtomPicking();
         if (animateStatus !== undefined) toggleAnimation(animateStatus);
       } catch (e) {
         console.error('Load structure error:', e);
@@ -510,10 +525,10 @@ ${threeDmolScript}
         } else if (message.type === 'SET_MEASUREMENT_MODE') {
           isMeasurementMode = !!message.active;
           if (message.mode) currentMeasurementMode = message.mode;
-          setupAtomPicking();
           if (!isMeasurementMode) {
-            clearMeasurementVisuals();
+            clearMeasurementVisuals(false, true);
           }
+          setupAtomPicking();
         } else if (message.type === 'DRAW_MEASUREMENTS') {
           drawMeasurements(message.mode || currentMeasurementMode, message.atoms, message.label);
         } else if (message.type === 'CLEAR_MEASUREMENTS') {
@@ -679,9 +694,7 @@ ${threeDmolScript}
 
 export function getViewerHtml(): string {
   if (!cachedViewerHtml) {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { THREE_DMOL_SCRIPT } = require("./threeDmolScript");
-    cachedViewerHtml = buildViewerHtml(THREE_DMOL_SCRIPT);
+    cachedViewerHtml = buildViewerHtml();
   }
   return cachedViewerHtml;
 }
@@ -690,7 +703,7 @@ export function getViewerSource(): { html: string; baseUrl: string } {
   if (!cachedViewerSource) {
     cachedViewerSource = {
       html: getViewerHtml(),
-      baseUrl: "about:blank",
+      baseUrl: "file:///android_asset/",
     };
   }
   return cachedViewerSource;

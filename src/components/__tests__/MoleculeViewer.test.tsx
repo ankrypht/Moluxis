@@ -5,6 +5,7 @@ import { MoleculeInfo } from "../../types";
 
 const mockPostMessage = jest.fn();
 const mockReload = jest.fn();
+let webViewMountCount = 0;
 
 jest.mock("@expo/vector-icons", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -21,6 +22,9 @@ jest.mock("react-native-webview", () => {
   const React = require("react");
 
   const MockWebView = React.forwardRef((props: any, ref: any) => {
+    React.useEffect(() => {
+      webViewMountCount += 1;
+    }, []);
     React.useImperativeHandle(ref, () => ({
       postMessage: mockPostMessage,
       reload: mockReload,
@@ -69,6 +73,7 @@ const sampleMolecule: MoleculeInfo = {
 describe("MoleculeViewer", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    webViewMountCount = 0;
     jest.useFakeTimers();
   });
 
@@ -106,9 +111,10 @@ describe("MoleculeViewer", () => {
       />,
     );
 
-    // Initial mount: WebView mounted, but not ready yet -> shows loading overlay
+    // Initial mount: WebView mounted, but not ready yet -> shows loading overlay and does NOT post speculatively
     expect(getByTestId("molecule-webview")).toBeTruthy();
     expect(getByText("Generating 3D Structure...")).toBeTruthy();
+    expect(mockPostMessage).not.toHaveBeenCalled();
 
     const webview = getByTestId("molecule-webview");
 
@@ -176,8 +182,8 @@ describe("MoleculeViewer", () => {
     expect(mockPostMessage).not.toHaveBeenCalled();
   });
 
-  it("safely dispatches structure upon WEBVIEW_READY even if 1500ms fallback retry timer fired beforehand", async () => {
-    const { getByTestId, queryByText } = render(
+  it("waits for WEBVIEW_READY without speculative pre-ready dispatches and constructs LOAD_STRUCTURE once with latest settings", async () => {
+    const { getByTestId, queryByText, rerender } = render(
       <MoleculeViewer
         moleculeData={sampleMolecule}
         isLoading={false}
@@ -191,12 +197,25 @@ describe("MoleculeViewer", () => {
 
     const webview = getByTestId("molecule-webview");
 
-    // Advance timers past 1500ms fallback timeout (simulating slow CDN script load)
+    // Advance timers by 1600ms before WEBVIEW_READY arrives -> no speculative LOAD_STRUCTURE sends
     act(() => {
       jest.advanceTimersByTime(1600);
     });
+    expect(mockPostMessage).not.toHaveBeenCalled();
 
-    mockPostMessage.mockClear();
+    // User taps style/labels/animation prior to WEBVIEW_READY -> still no premature bridge dispatches
+    rerender(
+      <MoleculeViewer
+        moleculeData={sampleMolecule}
+        isLoading={false}
+        structureFormat="3d"
+        vizStyle="stick"
+        showLabels={true}
+        isAnimated={false}
+        styles={mockStyles}
+      />,
+    );
+    expect(mockPostMessage).not.toHaveBeenCalled();
 
     // Now WebView finishes loading and sends WEBVIEW_READY
     act(() => {
@@ -207,14 +226,53 @@ describe("MoleculeViewer", () => {
       });
     });
 
-    // Structure MUST still be dispatched upon WEBVIEW_READY!
-    expect(mockPostMessage).toHaveBeenCalledWith(
-      expect.stringContaining('"type":"LOAD_STRUCTURE"'),
-    );
-    expect(mockPostMessage).toHaveBeenCalledWith(
-      expect.stringContaining("sdf3d-data"),
-    );
+    // Structure MUST be dispatched exactly once upon WEBVIEW_READY with latest ref settings
+    expect(mockPostMessage).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(mockPostMessage.mock.calls[0][0]);
+    expect(payload).toMatchObject({
+      type: "LOAD_STRUCTURE",
+      data: "sdf3d-data",
+      format: "sdf",
+      style: "stick",
+      labels: true,
+      animate: false,
+    });
     expect(queryByText("Generating 3D Structure...")).toBeNull();
+  });
+
+  it("restricts WebView navigation to about:blank and file:///android_asset/", () => {
+    const { getByTestId } = render(
+      <MoleculeViewer
+        moleculeData={sampleMolecule}
+        isLoading={false}
+        structureFormat="3d"
+        vizStyle="ballStick"
+        showLabels={false}
+        isAnimated={true}
+        styles={mockStyles}
+      />,
+    );
+
+    const webview = getByTestId("molecule-webview");
+    expect(webview.props.originWhitelist).toEqual(["about:blank", "file://*"]);
+    expect(
+      webview.props.onShouldStartLoadWithRequest({ url: "about:blank" }),
+    ).toBe(true);
+    expect(
+      webview.props.onShouldStartLoadWithRequest({
+        url: "file:///android_asset/3Dmol-min.js",
+      }),
+    ).toBe(true);
+    expect(
+      webview.props.onShouldStartLoadWithRequest({
+        url: "file:///data/local/tmp/secret.html",
+      }),
+    ).toBe(false);
+    expect(
+      webview.props.onShouldStartLoadWithRequest({
+        url: "https://example.com",
+      }),
+    ).toBe(false);
   });
 
   it("updates settings via UPDATE_SETTINGS without re-loading the structure", async () => {
@@ -674,7 +732,7 @@ describe("MoleculeViewer", () => {
     );
   });
 
-  describe("WebView Crash-and-Reload Loop Protection", () => {
+  describe("WebView Crash-and-Remount Recovery Protection", () => {
     let warnSpy: jest.SpyInstance;
 
     beforeEach(() => {
@@ -685,8 +743,8 @@ describe("MoleculeViewer", () => {
       warnSpy.mockRestore();
     });
 
-    it("attempts exactly 1 reload retry on the first onRenderProcessGone crash", () => {
-      const { getByTestId, queryByTestId } = render(
+    it("remounts the WebView once without calling reload() on the first onRenderProcessGone crash and recovers on WEBVIEW_READY", () => {
+      const { getByTestId, queryByTestId, queryByText } = render(
         <MoleculeViewer
           moleculeData={sampleMolecule}
           isLoading={false}
@@ -698,6 +756,7 @@ describe("MoleculeViewer", () => {
         />,
       );
 
+      expect(webViewMountCount).toBe(1);
       const webview = getByTestId("molecule-webview");
 
       act(() => {
@@ -706,15 +765,32 @@ describe("MoleculeViewer", () => {
         });
       });
 
-      expect(mockReload).toHaveBeenCalledTimes(1);
+      // Must remount native WebView via key increment rather than calling reload() on detached renderer
+      expect(mockReload).not.toHaveBeenCalled();
+      expect(webViewMountCount).toBe(2);
       expect(warnSpy).toHaveBeenCalledWith(
         "WebView render process gone, didCrash:",
         true,
       );
       expect(queryByTestId("render-fallback-card")).toBeNull();
+
+      // Remounted WebView fires WEBVIEW_READY and loads structure cleanly
+      const remountedWebView = getByTestId("molecule-webview");
+      act(() => {
+        remountedWebView.props.onMessage({
+          nativeEvent: {
+            data: JSON.stringify({ type: "WEBVIEW_READY" }),
+          },
+        });
+      });
+
+      expect(mockPostMessage).toHaveBeenCalledWith(
+        expect.stringContaining('"type":"LOAD_STRUCTURE"'),
+      );
+      expect(queryByText("Generating 3D Structure...")).toBeNull();
     });
 
-    it("clears pending fallback timer on onRenderProcessGone crash", () => {
+    it("clears pending readiness timeout timer on onRenderProcessGone crash", () => {
       const clearTimeoutSpy = jest.spyOn(global, "clearTimeout");
       const { getByTestId } = render(
         <MoleculeViewer
@@ -740,6 +816,40 @@ describe("MoleculeViewer", () => {
       clearTimeoutSpy.mockRestore();
     });
 
+    it("surfaces render-fallback-card when WEBVIEW_READY does not arrive before timeout after crash remount", () => {
+      const { getByTestId, queryByTestId, queryByText } = render(
+        <MoleculeViewer
+          moleculeData={sampleMolecule}
+          isLoading={false}
+          structureFormat="3d"
+          vizStyle="ballStick"
+          showLabels={false}
+          isAnimated={true}
+          styles={mockStyles}
+        />,
+      );
+
+      const webview = getByTestId("molecule-webview");
+
+      // First crash triggers remount
+      act(() => {
+        webview.props.onRenderProcessGone({
+          nativeEvent: { didCrash: false },
+        });
+      });
+      expect(webViewMountCount).toBe(2);
+      expect(queryByTestId("render-fallback-card")).toBeNull();
+
+      // Advance past WEBVIEW_READY timeout without receiving WEBVIEW_READY
+      act(() => {
+        jest.advanceTimersByTime(10000);
+      });
+
+      expect(getByTestId("render-fallback-card")).toBeTruthy();
+      expect(queryByTestId("molecule-webview")).toBeNull();
+      expect(queryByText("Generating 3D Structure...")).toBeNull();
+    });
+
     it("stops retrying and renders graceful fallback card on second onRenderProcessGone crash", () => {
       const { getByTestId, queryByTestId, getByText, queryByText } = render(
         <MoleculeViewer
@@ -755,28 +865,30 @@ describe("MoleculeViewer", () => {
 
       const webview = getByTestId("molecule-webview");
 
-      // First crash: triggers 1st reload retry
+      // First crash: triggers 1st remount retry
       act(() => {
         webview.props.onRenderProcessGone({
           nativeEvent: { didCrash: true },
         });
       });
-      expect(mockReload).toHaveBeenCalledTimes(1);
+      expect(webViewMountCount).toBe(2);
+      expect(mockReload).not.toHaveBeenCalled();
       expect(warnSpy).toHaveBeenCalledWith(
         "WebView render process gone, didCrash:",
         true,
       );
       expect(queryByTestId("render-fallback-card")).toBeNull();
 
-      // Second crash: stops retrying, unmounts crashed webview, shows fallback card
+      // Second crash on remounted WebView: stops retrying, unmounts crashed webview, shows fallback card
+      const remountedWebView = getByTestId("molecule-webview");
       act(() => {
-        webview.props.onRenderProcessGone({
+        remountedWebView.props.onRenderProcessGone({
           nativeEvent: { didCrash: true },
         });
       });
 
-      // Reload should NOT have been called again (still 1)
-      expect(mockReload).toHaveBeenCalledTimes(1);
+      expect(webViewMountCount).toBe(2);
+      expect(mockReload).not.toHaveBeenCalled();
 
       // Fallback card is shown
       expect(getByTestId("render-fallback-card")).toBeTruthy();
@@ -807,16 +919,14 @@ describe("MoleculeViewer", () => {
         />,
       );
 
-      const webview = getByTestId("molecule-webview");
-
       // Crash twice to trigger fallback card
       act(() => {
-        webview.props.onRenderProcessGone({
+        getByTestId("molecule-webview").props.onRenderProcessGone({
           nativeEvent: { didCrash: true },
         });
       });
       act(() => {
-        webview.props.onRenderProcessGone({
+        getByTestId("molecule-webview").props.onRenderProcessGone({
           nativeEvent: { didCrash: true },
         });
       });
@@ -832,6 +942,7 @@ describe("MoleculeViewer", () => {
       // Fallback card dismissed, WebView remounted
       expect(queryByTestId("render-fallback-card")).toBeNull();
       expect(getByTestId("molecule-webview")).toBeTruthy();
+      expect(webViewMountCount).toBe(3);
     });
 
     it("resets crash state when active molecule changes", () => {
@@ -853,16 +964,14 @@ describe("MoleculeViewer", () => {
         />,
       );
 
-      const webview = getByTestId("molecule-webview");
-
       // Crash twice to enter error state
       act(() => {
-        webview.props.onRenderProcessGone({
+        getByTestId("molecule-webview").props.onRenderProcessGone({
           nativeEvent: { didCrash: true },
         });
       });
       act(() => {
-        webview.props.onRenderProcessGone({
+        getByTestId("molecule-webview").props.onRenderProcessGone({
           nativeEvent: { didCrash: true },
         });
       });
@@ -899,16 +1008,14 @@ describe("MoleculeViewer", () => {
         />,
       );
 
-      const webview = getByTestId("molecule-webview");
-
       // Crash twice in 3d
       act(() => {
-        webview.props.onRenderProcessGone({
+        getByTestId("molecule-webview").props.onRenderProcessGone({
           nativeEvent: { didCrash: true },
         });
       });
       act(() => {
-        webview.props.onRenderProcessGone({
+        getByTestId("molecule-webview").props.onRenderProcessGone({
           nativeEvent: { didCrash: true },
         });
       });

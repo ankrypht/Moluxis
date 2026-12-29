@@ -64,6 +64,7 @@ export default {
   },
   owner: "ankushsarkar",
   plugins: [
+    "./plugins/withThreeDmolAsset",
     "expo-font",
     "expo-sharing",
     "expo-status-bar",

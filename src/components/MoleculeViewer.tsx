@@ -53,8 +53,41 @@ function isWebViewReadyMessage(data: unknown): data is WebViewReadyMessage {
   );
 }
 
+function buildLoadStructureMessage(
+  moleculeData: MoleculeInfo,
+  structureFormat: "3d" | "2d",
+  vizStyle: VisualizationType,
+  showLabels: boolean,
+  animate: boolean,
+): string {
+  const useCif = moleculeData.useCif;
+  const structureData =
+    structureFormat === "2d"
+      ? moleculeData.sdf2d || moleculeData.sdf3d
+      : useCif
+        ? moleculeData.cif
+        : moleculeData.sdf3d;
+  const structureFormatType =
+    structureFormat === "2d" && moleculeData.sdf2d
+      ? "sdf"
+      : useCif
+        ? "cif"
+        : "sdf";
+
+  return JSON.stringify({
+    type: "LOAD_STRUCTURE",
+    data: structureData,
+    format: structureFormatType,
+    style: vizStyle,
+    labels: showLabels,
+    animate,
+  });
+}
+
 const UPDATE_DELAY_MS = 150;
 const MAX_RENDER_RETRIES = 1;
+const WEBVIEW_READY_TIMEOUT_MS = 10000;
+const ORIGIN_WHITELIST = ["about:blank", "file://*"];
 const NOOP = () => {};
 
 export interface MoleculeViewerRef {
@@ -128,11 +161,17 @@ export const MoleculeViewer = React.memo(
       const isWebViewReadyRef = useRef(false);
       const isAnimatedRef = useRef(isAnimated);
       const isInteractingRef = useRef(isInteracting);
-      const pendingStructureRef = useRef<string | null>(null);
+      const vizStyleRef = useRef(vizStyle);
+      const showLabelsRef = useRef(showLabels);
+      const isMeasuringRef = useRef(isMeasuring);
+      const measurementModeRef = useRef(measurementMode);
+      const onAtomPickedRef = useRef(onAtomPicked);
+      const onSnapshotCapturedRef = useRef(onSnapshotCaptured);
       const lastLoadedSignatureRef = useRef<string | null>(null);
-      const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+      const readyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
         null,
       );
+      const [webViewKey, setWebViewKey] = useState(0);
       const [isViewerReady, setIsViewerReady] = useState(false);
       const [hasRenderCrashed, setHasRenderCrashed] = useState(false);
       const metrics = useScaleMetrics();
@@ -152,16 +191,24 @@ export const MoleculeViewer = React.memo(
         >
       >(new Map());
 
+      const clearReadyTimeout = useCallback(() => {
+        if (readyTimeoutRef.current) {
+          clearTimeout(readyTimeoutRef.current);
+          readyTimeoutRef.current = null;
+        }
+      }, []);
+
       useEffect(() => {
         const pendingSnapshots = pendingSnapshotsRef.current;
         return () => {
+          clearReadyTimeout();
           pendingSnapshots.forEach((pending) => {
             if (pending.timer) clearTimeout(pending.timer);
             pending.resolve(null);
           });
           pendingSnapshots.clear();
         };
-      }, []);
+      }, [clearReadyTimeout]);
 
       useEffect(() => {
         isAnimatedRef.current = isAnimated;
@@ -170,6 +217,30 @@ export const MoleculeViewer = React.memo(
       useEffect(() => {
         isInteractingRef.current = isInteracting;
       }, [isInteracting]);
+
+      useEffect(() => {
+        vizStyleRef.current = vizStyle;
+      }, [vizStyle]);
+
+      useEffect(() => {
+        showLabelsRef.current = showLabels;
+      }, [showLabels]);
+
+      useEffect(() => {
+        isMeasuringRef.current = isMeasuring;
+      }, [isMeasuring]);
+
+      useEffect(() => {
+        measurementModeRef.current = measurementMode;
+      }, [measurementMode]);
+
+      useEffect(() => {
+        onAtomPickedRef.current = onAtomPicked;
+      }, [onAtomPicked]);
+
+      useEffect(() => {
+        onSnapshotCapturedRef.current = onSnapshotCaptured;
+      }, [onSnapshotCaptured]);
 
       const postToWebView = useCallback((message: string) => {
         if (
@@ -196,7 +267,7 @@ export const MoleculeViewer = React.memo(
                 postToWebView(JSON.stringify({ type: "CAPTURE_SNAPSHOT" }));
               }
             } else {
-              onSnapshotCaptured?.(null);
+              onSnapshotCapturedRef.current?.(null);
             }
           },
           captureSnapshotAsync: (options?: {
@@ -264,7 +335,7 @@ export const MoleculeViewer = React.memo(
             }
           },
         }),
-        [postToWebView, onSnapshotCaptured],
+        [postToWebView],
       );
 
       // Synchronize measurement mode with WebView when active state or mode changes
@@ -285,6 +356,31 @@ export const MoleculeViewer = React.memo(
         if (!isWebViewActive) return undefined;
         return getViewerSource();
       }, [isWebViewActive]);
+
+      // Fallback timeout: surface fallback card if WebView fails to signal readiness after mount or crash remount
+      useEffect(() => {
+        if (!isWebViewActive || isViewerReady || hasRenderCrashed) {
+          clearReadyTimeout();
+          return;
+        }
+
+        clearReadyTimeout();
+        readyTimeoutRef.current = setTimeout(() => {
+          readyTimeoutRef.current = null;
+          isWebViewReadyRef.current = false;
+          setIsViewerReady(false);
+          lastLoadedSignatureRef.current = null;
+          setHasRenderCrashed(true);
+        }, WEBVIEW_READY_TIMEOUT_MS);
+
+        return clearReadyTimeout;
+      }, [
+        isWebViewActive,
+        isViewerReady,
+        hasRenderCrashed,
+        webViewKey,
+        clearReadyTimeout,
+      ]);
 
       // Pause WebGL rendering when app is backgrounded or inactive, or on unmount, to prevent RenderThread deadlocks
       useEffect(() => {
@@ -326,17 +422,13 @@ export const MoleculeViewer = React.memo(
         if (!moleculeData && !isLoading) {
           isWebViewReadyRef.current = false;
           lastLoadedSignatureRef.current = null;
-          pendingStructureRef.current = null;
           // eslint-disable-next-line react-hooks/set-state-in-effect
           setIsViewerReady(false);
           crashCountRef.current = 0;
           setHasRenderCrashed(false);
-          if (fallbackTimerRef.current) {
-            clearTimeout(fallbackTimerRef.current);
-            fallbackTimerRef.current = null;
-          }
+          clearReadyTimeout();
         }
-      }, [moleculeData, isLoading]);
+      }, [moleculeData, isLoading, clearReadyTimeout]);
 
       const currentSignature = useMemo(() => {
         if (!moleculeData) return null;
@@ -352,90 +444,39 @@ export const MoleculeViewer = React.memo(
 
       const handleRetry = useCallback(() => {
         triggerImpactLight();
+        clearReadyTimeout();
         crashCountRef.current = 0;
         setHasRenderCrashed(false);
         isWebViewReadyRef.current = false;
         setIsViewerReady(false);
         lastLoadedSignatureRef.current = null;
-      }, []);
+        setWebViewKey((prev) => prev + 1);
+      }, [clearReadyTimeout]);
 
-      // Dispatch LOAD_STRUCTURE when moleculeData or structureFormat changes
+      // Dispatch LOAD_STRUCTURE when moleculeData or structureFormat changes in an already-ready WebView
       useEffect(() => {
-        if (!moleculeData || !currentSignature) return;
-
-        // Avoid redundant LOAD_STRUCTURE if this exact structure has already been rendered in this ready WebView
-        if (
-          isWebViewReadyRef.current &&
-          lastLoadedSignatureRef.current === currentSignature
-        ) {
+        if (!moleculeData || !currentSignature || !isWebViewReadyRef.current) {
           return;
         }
 
-        const useCif = moleculeData.useCif;
-        const structureData =
-          structureFormat === "2d"
-            ? moleculeData.sdf2d || moleculeData.sdf3d
-            : useCif
-              ? moleculeData.cif
-              : moleculeData.sdf3d;
-        const structureFormatType =
-          structureFormat === "2d" && moleculeData.sdf2d
-            ? "sdf"
-            : useCif
-              ? "cif"
-              : "sdf";
-
-        const shouldAnimate = isAnimated && !isInteractingRef.current;
-        const message = JSON.stringify({
-          type: "LOAD_STRUCTURE",
-          data: structureData,
-          format: structureFormatType,
-          style: vizStyle,
-          labels: showLabels,
-          animate: shouldAnimate,
-        });
-
-        if (isWebViewReadyRef.current) {
-          if (fallbackTimerRef.current) {
-            clearTimeout(fallbackTimerRef.current);
-            fallbackTimerRef.current = null;
-          }
-          lastLoadedSignatureRef.current = currentSignature;
-          pendingStructureRef.current = null;
-          postToWebView(message);
-        } else {
-          // WebView is mounting or initializing. Queue the structure to be loaded upon WEBVIEW_READY.
-          pendingStructureRef.current = message;
-
-          // Post speculatively in case the WebView message listener is already active
-          postToWebView(message);
-
-          // Fallback retry: resend pending message in case WEBVIEW_READY message was dropped
-          if (fallbackTimerRef.current) {
-            clearTimeout(fallbackTimerRef.current);
-          }
-          fallbackTimerRef.current = setTimeout(() => {
-            if (pendingStructureRef.current) {
-              postToWebView(pendingStructureRef.current);
-            }
-          }, 1500);
+        // Avoid redundant LOAD_STRUCTURE if this exact structure has already been rendered in this ready WebView
+        if (lastLoadedSignatureRef.current === currentSignature) {
+          return;
         }
 
-        return () => {
-          if (fallbackTimerRef.current) {
-            clearTimeout(fallbackTimerRef.current);
-            fallbackTimerRef.current = null;
-          }
-        };
-      }, [
-        moleculeData,
-        currentSignature,
-        structureFormat,
-        vizStyle,
-        showLabels,
-        isAnimated,
-        postToWebView,
-      ]);
+        const shouldAnimate =
+          isAnimatedRef.current && !isInteractingRef.current;
+        const message = buildLoadStructureMessage(
+          moleculeData,
+          structureFormat,
+          vizStyleRef.current,
+          showLabelsRef.current,
+          shouldAnimate,
+        );
+
+        lastLoadedSignatureRef.current = currentSignature;
+        postToWebView(message);
+      }, [moleculeData, currentSignature, structureFormat, postToWebView]);
 
       // Track settings changes to dispatch UPDATE_SETTINGS without re-clearing the model
       const prevSettingsRef = useRef({
@@ -514,7 +555,7 @@ export const MoleculeViewer = React.memo(
                 pending?.resolve(data.dataUri);
                 return;
               }
-              onSnapshotCaptured?.(data.dataUri);
+              onSnapshotCapturedRef.current?.(data.dataUri);
               return;
             }
             if (data && data.type === "SNAPSHOT_ERROR") {
@@ -526,27 +567,24 @@ export const MoleculeViewer = React.memo(
                 pending?.resolve(null);
                 return;
               }
-              onSnapshotCaptured?.(null);
+              onSnapshotCapturedRef.current?.(null);
               return;
             }
             if (data && data.type === "ATOM_PICKED" && data.atom) {
-              onAtomPicked?.(data.atom);
+              onAtomPickedRef.current?.(data.atom);
               return;
             }
             if (isWebViewReadyMessage(data)) {
               isWebViewReadyRef.current = true;
               setIsViewerReady(true);
-              if (fallbackTimerRef.current) {
-                clearTimeout(fallbackTimerRef.current);
-                fallbackTimerRef.current = null;
-              }
+              clearReadyTimeout();
 
-              if (isMeasuring) {
+              if (isMeasuringRef.current) {
                 postToWebView(
                   JSON.stringify({
                     type: "SET_MEASUREMENT_MODE",
                     active: true,
-                    mode: measurementMode,
+                    mode: measurementModeRef.current,
                   }),
                 );
               }
@@ -556,33 +594,16 @@ export const MoleculeViewer = React.memo(
                 currentSignature &&
                 lastLoadedSignatureRef.current !== currentSignature
               ) {
-                const useCif = moleculeData.useCif;
-                const structureData =
-                  structureFormat === "2d"
-                    ? moleculeData.sdf2d || moleculeData.sdf3d
-                    : useCif
-                      ? moleculeData.cif
-                      : moleculeData.sdf3d;
-                const structureFormatType =
-                  structureFormat === "2d" && moleculeData.sdf2d
-                    ? "sdf"
-                    : useCif
-                      ? "cif"
-                      : "sdf";
-
-                const shouldAnimate = isAnimated && !isInteractingRef.current;
-                const message =
-                  pendingStructureRef.current ||
-                  JSON.stringify({
-                    type: "LOAD_STRUCTURE",
-                    data: structureData,
-                    format: structureFormatType,
-                    style: vizStyle,
-                    labels: showLabels,
-                    animate: shouldAnimate,
-                  });
+                const shouldAnimate =
+                  isAnimatedRef.current && !isInteractingRef.current;
+                const message = buildLoadStructureMessage(
+                  moleculeData,
+                  structureFormat,
+                  vizStyleRef.current,
+                  showLabelsRef.current,
+                  shouldAnimate,
+                );
                 lastLoadedSignatureRef.current = currentSignature;
-                pendingStructureRef.current = null;
                 postToWebView(message);
               }
             }
@@ -594,23 +615,29 @@ export const MoleculeViewer = React.memo(
           moleculeData,
           currentSignature,
           structureFormat,
-          vizStyle,
-          showLabels,
-          isAnimated,
-          isMeasuring,
-          measurementMode,
-          onAtomPicked,
           postToWebView,
-          onSnapshotCaptured,
+          clearReadyTimeout,
         ],
+      );
+
+      const handleShouldStartLoadWithRequest = useCallback(
+        (request: { url?: string }) => {
+          const url = request?.url || "";
+          return (
+            url === "about:blank" || url.startsWith("file:///android_asset/")
+          );
+        },
+        [],
       );
 
       return (
         <View style={[styles.viewerContainer, containerStyle]}>
           {(moleculeData || isLoading) && !hasRenderCrashed && (
             <WebViewComponent
+              key={webViewKey}
               ref={webViewRef}
-              originWhitelist={["about:blank"]}
+              originWhitelist={ORIGIN_WHITELIST}
+              onShouldStartLoadWithRequest={handleShouldStartLoadWithRequest}
               source={webViewSource}
               style={styles.webview}
               scrollEnabled={false}
@@ -634,10 +661,7 @@ export const MoleculeViewer = React.memo(
                   "WebView render process gone, didCrash:",
                   didCrash,
                 );
-                if (fallbackTimerRef.current) {
-                  clearTimeout(fallbackTimerRef.current);
-                  fallbackTimerRef.current = null;
-                }
+                clearReadyTimeout();
                 isWebViewReadyRef.current = false;
                 setIsViewerReady(false);
                 lastLoadedSignatureRef.current = null;
@@ -649,7 +673,7 @@ export const MoleculeViewer = React.memo(
 
                 if (crashCountRef.current < MAX_RENDER_RETRIES) {
                   crashCountRef.current += 1;
-                  webViewRef.current?.reload();
+                  setWebViewKey((prev) => prev + 1);
                 } else {
                   setHasRenderCrashed(true);
                 }

@@ -25,6 +25,11 @@ module.exports = defineConfig([
     },
   },
   {
-    ignores: ["dist/*", "src/constants/threeDmolScript.ts", ".agents/*"],
+    ignores: [
+      "dist/*",
+      "assets/3dmol/3Dmol-min.js",
+      "src/constants/threeDmolScript.ts",
+      ".agents/*",
+    ],
   },
 ]);
