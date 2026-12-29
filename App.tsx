@@ -417,9 +417,10 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
       searchInputRef.current?.blur();
       Keyboard.dismiss();
       setIsAnimated(false);
+      handleCloseMeasure();
       searchMolecule(query);
     },
-    [searchMolecule, setIsAnimated, searchInputRef],
+    [searchMolecule, setIsAnimated, handleCloseMeasure, searchInputRef],
   );
 
   const handleSelectSuggestion = useCallback(
@@ -427,9 +428,10 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
       searchInputRef.current?.blur();
       Keyboard.dismiss();
       setIsAnimated(false);
+      handleCloseMeasure();
       selectSuggestion(item);
     },
-    [selectSuggestion, setIsAnimated, searchInputRef],
+    [selectSuggestion, setIsAnimated, handleCloseMeasure, searchInputRef],
   );
 
   const handleClearToShowcase = useCallback(() => {

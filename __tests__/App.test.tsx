@@ -118,6 +118,8 @@ jest.mock("expo-linking", () => ({
   getInitialURL: jest.fn().mockResolvedValue(null),
 }));
 
+const mockWebViewPostMessage = jest.fn();
+
 jest.mock("react-native-webview", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { View } = require("react-native");
@@ -125,7 +127,7 @@ jest.mock("react-native-webview", () => {
   const React = require("react");
   const MockWebView = React.forwardRef((props: any, ref: any) => {
     React.useImperativeHandle(ref, () => ({
-      postMessage: jest.fn(),
+      postMessage: mockWebViewPostMessage,
       reload: jest.fn(),
     }));
     return <View testID="molecule-webview" {...props} />;
@@ -500,25 +502,47 @@ describe("Recent Searches & Favorites", () => {
   });
 
   it("keeps animation active when info panel or style menu is opened", async () => {
-    const { getByLabelText, getByText } = render(<App />);
+    const { getByLabelText, getByText, getByTestId } = render(<App />);
 
-    // Open display and style menu
+    const webview = getByTestId("molecule-webview");
+    act(() => {
+      webview.props.onMessage({
+        nativeEvent: {
+          data: JSON.stringify({ type: "WEBVIEW_READY" }),
+        },
+      });
+    });
+
+    // Enable rotation animation first
+    const animSwitch = getByLabelText("Toggle rotation animation");
+    await act(async () => {
+      fireEvent(animSwitch, "valueChange", true);
+    });
+
+    mockWebViewPostMessage.mockClear();
+
+    // Open display and style menu -> animation remains active (no PAUSE_ANIMATION)
     const styleBtn = getByLabelText("Toggle display and style options");
     await act(async () => {
       fireEvent.press(styleBtn);
     });
 
-    // Style menu is opened (options like Ball & Stick are visible)
     expect(getByText("Ball & Stick")).toBeTruthy();
+    expect(mockWebViewPostMessage).not.toHaveBeenCalledWith(
+      JSON.stringify({ type: "PAUSE_ANIMATION" }),
+    );
 
-    // Open info sheet
+    // Open info sheet -> animation remains active (no PAUSE_ANIMATION)
     const infoBtn = getByLabelText("Toggle molecule information");
     await act(async () => {
       fireEvent.press(infoBtn);
     });
 
-    // Info sheet is opened (e.g. Formula is displayed)
     expect(getByText("Formula")).toBeTruthy();
+    expect(mockWebViewPostMessage).not.toHaveBeenCalledWith(
+      JSON.stringify({ type: "PAUSE_ANIMATION" }),
+    );
+    await act(async () => {});
   });
 
   it("initializes with 3D spin animation off by default and allows toggling", async () => {
@@ -1027,6 +1051,66 @@ describe("Interactive Atom Picking and Measurement Mode", () => {
     expect(
       getByLabelText("2D Structure").props.accessibilityState.selected,
     ).toBe(true);
+  });
+
+  it("clears measurement mode and picked atoms when switching compounds and returning", async () => {
+    const { getByText, queryByText, getByTestId, rerender } = render(<App />);
+
+    const webview = getByTestId("molecule-webview");
+    act(() => {
+      webview.props.onMessage({
+        nativeEvent: {
+          data: JSON.stringify({ type: "WEBVIEW_READY" }),
+        },
+      });
+    });
+
+    // Enter measurement mode on Water and pick 1 atom
+    await act(async () => {
+      fireEvent.press(getByText("Measure"));
+    });
+    expect(getByText("Tap 2 atoms to measure bond distance")).toBeTruthy();
+
+    act(() => {
+      webview.props.onMessage({
+        nativeEvent: {
+          data: JSON.stringify({
+            type: "ATOM_PICKED",
+            atom: { serial: 1, index: 0, elem: "O", x: 0, y: 0, z: 0 },
+          }),
+        },
+      });
+    });
+    expect(getByText("Select 1 more atom on the model...")).toBeTruthy();
+
+    // Switch to Caffeine
+    const waterData = mockMoleculeData;
+    mockMoleculeData = {
+      name: "Caffeine",
+      formula: "C8H10N4O2",
+      molecularWeight: "194.19",
+      cid: "2519",
+      sdf2d: "sdf2d-data",
+      sdf3d: "sdf3d-data",
+      properties: {},
+      safety: {},
+    };
+    await act(async () => {
+      rerender(<App />);
+    });
+
+    expect(queryByText("Select 1 more atom on the model...")).toBeNull();
+    expect(queryByText("Tap 2 atoms to measure bond distance")).toBeNull();
+
+    // Return to Water -> measurement mode must remain closed with no stale picks
+    mockMoleculeData = waterData;
+    await act(async () => {
+      rerender(<App />);
+    });
+
+    expect(queryByText("Select 1 more atom on the model...")).toBeNull();
+    expect(queryByText("Tap 2 atoms to measure bond distance")).toBeNull();
+    await act(async () => {});
   });
 });
 

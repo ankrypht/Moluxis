@@ -331,4 +331,63 @@ describe("useMeasurement", () => {
       Date.now = realDateNow;
     }
   });
+
+  it("resets measurement state across molecule switches so returning to a prior molecule does not reactivate or leak picks", () => {
+    const caffeineMolecule: MoleculeInfo = {
+      ...sampleMolecule,
+      name: "Caffeine",
+      cid: "2519",
+    };
+
+    const { result, rerender } = renderHook(
+      ({ moleculeData }: { moleculeData: MoleculeInfo | null }) =>
+        useMeasurement({
+          moleculeViewerRef: mockViewerRef,
+          moleculeData,
+          structureFormat: "3d",
+          setStructureFormat: mockSetStructureFormat,
+          isLandscape: false,
+        }),
+      { initialProps: { moleculeData: sampleMolecule } },
+    );
+
+    act(() => {
+      result.current.handleToggleMeasure();
+    });
+    expect(result.current.isMeasuring).toBe(true);
+
+    const realDateNow = Date.now;
+    let mockTime = 1000;
+    jest.spyOn(Date, "now").mockImplementation(() => mockTime);
+
+    try {
+      act(() => {
+        result.current.handleAtomPicked(atomO);
+      });
+      mockTime += 150;
+      act(() => {
+        result.current.handleAtomPicked(atomH1);
+      });
+      expect(result.current.pickedAtoms).toHaveLength(2);
+
+      // Switch directly to Molecule B (Caffeine)
+      rerender({ moleculeData: caffeineMolecule });
+      expect(result.current.isMeasuring).toBe(false);
+      expect(result.current.pickedAtoms).toEqual([]);
+
+      // Starting measurement on Molecule B starts with clean empty picks
+      act(() => {
+        result.current.handleToggleMeasure();
+      });
+      expect(result.current.isMeasuring).toBe(true);
+      expect(result.current.pickedAtoms).toEqual([]);
+
+      // Switch back to Molecule A (Water): measurement stays inactive with no stale picks
+      rerender({ moleculeData: sampleMolecule });
+      expect(result.current.isMeasuring).toBe(false);
+      expect(result.current.pickedAtoms).toEqual([]);
+    } finally {
+      Date.now = realDateNow;
+    }
+  });
 });

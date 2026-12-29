@@ -92,13 +92,23 @@ export function useMeasurement({
     [isLandscape],
   );
 
-  const handleCloseMeasure = useCallback(() => {
+  const resetMeasurement = useCallback(() => {
     lastAtomPickTimeRef.current = 0;
     setMeasuringMoleculeKey(null);
     setIsMeasuringState(false);
     setPickedAtomsState([]);
     setMeasurePanelSizeState(EMPTY_MEASURE_PANEL_SIZE);
   }, []);
+
+  const handleCloseMeasure = resetMeasurement;
+
+  const prevMoleculeKeyRef = useRef<string | null>(currentMoleculeKey);
+  useEffect(() => {
+    if (prevMoleculeKeyRef.current !== currentMoleculeKey) {
+      prevMoleculeKeyRef.current = currentMoleculeKey;
+      resetMeasurement();
+    }
+  }, [currentMoleculeKey, resetMeasurement]);
 
   const measurementData = useMemo<MeasurementData | null>(() => {
     const count = getRequiredAtomCount(measurementMode);
@@ -163,6 +173,11 @@ export function useMeasurement({
       if (structureFormat === "2d" && has3dStructure(moleculeData)) {
         setStructureFormat("3d");
       }
+      if (measuringMoleculeKey !== currentMoleculeKey) {
+        lastAtomPickTimeRef.current = 0;
+        setPickedAtomsState([]);
+        setMeasurePanelSizeState(EMPTY_MEASURE_PANEL_SIZE);
+      }
       setMeasuringMoleculeKey(currentMoleculeKey);
       setIsMeasuringState(true);
       onStartMeasuringRef.current?.();
@@ -173,6 +188,7 @@ export function useMeasurement({
     moleculeData,
     handleCloseMeasure,
     setStructureFormat,
+    measuringMoleculeKey,
     currentMoleculeKey,
   ]);
 
@@ -230,14 +246,6 @@ export function useMeasurement({
       }
       return [...prev, atom];
     });
-  }, []);
-
-  const resetMeasurement = useCallback(() => {
-    lastAtomPickTimeRef.current = 0;
-    setMeasuringMoleculeKey(null);
-    setIsMeasuringState(false);
-    setPickedAtomsState([]);
-    setMeasurePanelSizeState(EMPTY_MEASURE_PANEL_SIZE);
   }, []);
 
   return {
