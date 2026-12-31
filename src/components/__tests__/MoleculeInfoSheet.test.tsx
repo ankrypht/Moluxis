@@ -102,4 +102,84 @@ describe("MoleculeInfoSheet Component", () => {
     expect(stopMock).toHaveBeenCalled();
     springSpy.mockRestore();
   });
+
+  it("hides 'No additional properties available' when non-logP/tpsa properties are present", () => {
+    const fluoriteLike: MoleculeInfo = {
+      ...mockMoleculeData,
+      name: "Fluorite",
+      properties: {
+        hBondAcceptors: "2",
+        hBondDonors: "0",
+        rotatableBonds: "0",
+        commonName: "fluorite",
+      },
+    };
+
+    const { getByText, queryByText } = render(
+      <MoleculeInfoSheet
+        moleculeData={fluoriteLike}
+        showInfo={true}
+        isLandscape={false}
+        width={390}
+        height={844}
+        insets={insets}
+        styles={styles}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(getByText("H-Bond Acceptors")).toBeTruthy();
+    expect(queryByText("No additional properties available")).toBeNull();
+  });
+
+  it("shows 'No additional properties available' when all 10 property rows are empty or N/A", () => {
+    const emptyPropsMolecule: MoleculeInfo = {
+      ...mockMoleculeData,
+      properties: {
+        iupacName: "test",
+        boilingPoint: "N/A",
+        density: "",
+      },
+    };
+
+    const { getByText } = render(
+      <MoleculeInfoSheet
+        moleculeData={emptyPropsMolecule}
+        showInfo={true}
+        isLandscape={false}
+        width={390}
+        height={844}
+        insets={insets}
+        styles={styles}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(getByText("No additional properties available")).toBeTruthy();
+  });
+
+  it("displays tpsa = 0 Å² and hides empty-properties message", () => {
+    const zeroTpsaMolecule: MoleculeInfo = {
+      ...mockMoleculeData,
+      properties: {
+        tpsa: "0 Å²",
+      },
+    };
+
+    const { getByText, queryByText } = render(
+      <MoleculeInfoSheet
+        moleculeData={zeroTpsaMolecule}
+        showInfo={true}
+        isLandscape={false}
+        width={390}
+        height={844}
+        insets={insets}
+        styles={styles}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(getByText("0 Å²")).toBeTruthy();
+    expect(queryByText("No additional properties available")).toBeNull();
+  });
 });

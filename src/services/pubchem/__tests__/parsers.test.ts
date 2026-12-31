@@ -117,6 +117,36 @@ describe("PubChem Parsers", () => {
       expect(result.properties.logP).toBeUndefined();
       expect(result.properties.tpsa).toBeUndefined();
     });
+
+    it("should preserve zero numeric values for Polar Surface Area and Log P", () => {
+      const mockCompound: PubChemCompound = {
+        id: { id: { cid: 5234 } },
+        props: [
+          { urn: { label: "Log P" }, value: { fval: 0 } },
+          { urn: { name: "Polar Surface Area" }, value: { fval: 0 } },
+        ],
+      };
+
+      const result = parseCompoundProps(mockCompound);
+
+      expect(result.properties.logP).toBe("0");
+      expect(result.properties.tpsa).toBe("0 Å²");
+    });
+
+    it("should reject non-finite numeric values for Polar Surface Area and Log P", () => {
+      const mockCompound: PubChemCompound = {
+        id: { id: { cid: 123 } },
+        props: [
+          { urn: { label: "Log P" }, value: { fval: Number.NaN } },
+          { urn: { name: "Polar Surface Area" }, value: { fval: Number.NaN } },
+        ],
+      };
+
+      const result = parseCompoundProps(mockCompound);
+
+      expect(result.properties.logP).toBeUndefined();
+      expect(result.properties.tpsa).toBeUndefined();
+    });
   });
 
   describe("parseExperimentalProperties", () => {

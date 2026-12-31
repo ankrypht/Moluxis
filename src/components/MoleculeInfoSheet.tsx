@@ -83,6 +83,23 @@ export const MoleculeInfoSheet: React.FC<MoleculeInfoSheetProps> = React.memo(
       };
     }, [showInfo, sheetHeight, slideAnim]);
 
+    const hasAnyProperty = useMemo(
+      () =>
+        [
+          moleculeData.properties.hBondAcceptors,
+          moleculeData.properties.hBondDonors,
+          moleculeData.properties.rotatableBonds,
+          moleculeData.properties.logP,
+          moleculeData.properties.tpsa,
+          moleculeData.properties.boilingPoint,
+          moleculeData.properties.meltingPoint,
+          moleculeData.properties.solubility,
+          moleculeData.properties.density,
+          moleculeData.properties.pH,
+        ].some((value) => Boolean(value) && value !== "N/A"),
+      [moleculeData.properties],
+    );
+
     const signalWords = useMemo(() => {
       if (!moleculeData?.safety?.signal) return null;
       return moleculeData.safety.signal.map((item, idx) => (
@@ -338,7 +355,7 @@ export const MoleculeInfoSheet: React.FC<MoleculeInfoSheetProps> = React.memo(
             />
             <PropertyRow label="pH" value={moleculeData.properties.pH} />
 
-            {!moleculeData.properties.logP && !moleculeData.properties.tpsa && (
+            {!hasAnyProperty && (
               <Text allowFontScaling={false} style={styles.noDataText}>
                 No additional properties available
               </Text>

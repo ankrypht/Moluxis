@@ -37,9 +37,15 @@ export const parseCompoundProps = (compound: PubChemCompound) => {
           properties.commonName = value?.sval;
         }
       } else if (urn.label === "Log P") {
-        properties.logP = value?.fval?.toString() || value?.sval;
+        properties.logP =
+          typeof value?.fval === "number" && Number.isFinite(value.fval)
+            ? value.fval.toString()
+            : value?.sval;
       } else if (urn.name === "Polar Surface Area") {
-        properties.tpsa = value?.fval ? `${value.fval} Å²` : undefined;
+        properties.tpsa =
+          typeof value?.fval === "number" && Number.isFinite(value.fval)
+            ? `${value.fval} Å²`
+            : undefined;
       }
     }
   }
