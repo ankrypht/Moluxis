@@ -1,9 +1,10 @@
-import { render, fireEvent } from "@testing-library/react-native";
-import { Animated } from "react-native";
+import { render, fireEvent, waitFor } from "@testing-library/react-native";
+import { Animated, Linking } from "react-native";
 import { MoleculeInfoSheet } from "../MoleculeInfoSheet";
 import { getMoleculeInfoSheetStyles } from "../MoleculeInfoSheet.styles";
 import { getScaleMetrics } from "../../utils/scaling";
 import { MoleculeInfo } from "../../types";
+import { Alert } from "../CustomAlert";
 
 jest.mock("@expo/vector-icons", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -181,5 +182,52 @@ describe("MoleculeInfoSheet Component", () => {
 
     expect(getByText("0 Å²")).toBeTruthy();
     expect(queryByText("No additional properties available")).toBeNull();
+  });
+
+  it("opens PubChem and COD links safely via openExternalUrl and alerts on failure", async () => {
+    const moleculeWithCod: MoleculeInfo = {
+      ...mockMoleculeData,
+      codId: "9008460",
+    };
+
+    const openSpy = jest
+      .spyOn(Linking, "openURL")
+      .mockRejectedValueOnce(new Error("no browser"))
+      .mockRejectedValueOnce(new Error("no browser"));
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+
+    const { getByText, getByLabelText } = render(
+      <MoleculeInfoSheet
+        moleculeData={moleculeWithCod}
+        showInfo={true}
+        isLandscape={false}
+        width={390}
+        height={844}
+        insets={insets}
+        styles={styles}
+        onClose={jest.fn()}
+      />,
+    );
+
+    // Expand Databases section
+    fireEvent.press(getByText("Databases"));
+
+    fireEvent.press(getByLabelText("View on PubChem"));
+    fireEvent.press(getByLabelText("View Crystal Data on COD"));
+
+    await waitFor(() => {
+      expect(openSpy).toHaveBeenCalledWith(
+        "https://pubchem.ncbi.nlm.nih.gov/compound/2519",
+      );
+      expect(openSpy).toHaveBeenCalledWith(
+        "https://www.crystallography.net/cod/9008460.html",
+      );
+      expect(alertSpy).toHaveBeenCalledTimes(2);
+    });
+
+    openSpy.mockRestore();
+    warnSpy.mockRestore();
+    alertSpy.mockRestore();
   });
 });

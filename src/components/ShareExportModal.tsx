@@ -39,6 +39,7 @@ import {
 } from "../utils/haptics";
 import { formatSubscriptFormula } from "../utils/formula";
 import { useBottomSheetAnimation } from "../hooks/useModalAnimation";
+import { Alert } from "./CustomAlert";
 
 export interface ShareExportModalProps {
   visible: boolean;
@@ -136,16 +137,35 @@ export const ShareExportModal: React.FC<ShareExportModalProps> = React.memo(
       if (pendingShareSnapshot && snapshotUri && moleculeData) {
         setPendingShareSnapshot(false);
         setIsSharingImage(true);
-        shareSnapshotImage(snapshotUri, moleculeData.name).finally(() => {
-          setIsSharingImage(false);
-        });
+        shareSnapshotImage(snapshotUri, moleculeData.name)
+          .then((ok) => {
+            if (!ok) {
+              Alert.alert(
+                "Share Failed",
+                "Could not share the 3D snapshot image. Please try again.",
+                [{ text: "OK" }],
+                { type: "error" },
+              );
+            }
+          })
+          .finally(() => {
+            setIsSharingImage(false);
+          });
       }
     }, [pendingShareSnapshot, snapshotUri, moleculeData]);
 
     const handleShareDetails = useCallback(async () => {
       if (!moleculeData) return;
       triggerSuccessHaptic();
-      await shareCompoundDetails(moleculeData);
+      const ok = await shareCompoundDetails(moleculeData);
+      if (!ok) {
+        Alert.alert(
+          "Share Failed",
+          "Could not share compound details. Please try again.",
+          [{ text: "OK" }],
+          { type: "error" },
+        );
+      }
     }, [moleculeData]);
 
     const handleShareSnapshot = useCallback(async () => {
@@ -167,12 +187,37 @@ export const ShareExportModal: React.FC<ShareExportModalProps> = React.memo(
         }
 
         if (imageUriToShare) {
-          await shareSnapshotImage(imageUriToShare, moleculeData.name);
+          const ok = await shareSnapshotImage(
+            imageUriToShare,
+            moleculeData.name,
+          );
+          if (!ok) {
+            Alert.alert(
+              "Share Failed",
+              "Could not share the 3D snapshot image. Please try again.",
+              [{ text: "OK" }],
+              { type: "error" },
+            );
+          }
         } else if (!onCaptureFullSnapshot && !snapshotUri) {
           // Trigger capture and wait (legacy fallback)
           setPendingShareSnapshot(true);
           onRefreshSnapshot();
+        } else {
+          Alert.alert(
+            "Snapshot Unavailable",
+            "Could not capture a 3D snapshot right now. Please wait for the model to finish loading and try again.",
+            [{ text: "OK" }],
+            { type: "error" },
+          );
         }
+      } catch {
+        Alert.alert(
+          "Share Failed",
+          "Could not share the 3D snapshot image. Please try again.",
+          [{ text: "OK" }],
+          { type: "error" },
+        );
       } finally {
         setIsSharingImage(false);
       }
@@ -181,13 +226,29 @@ export const ShareExportModal: React.FC<ShareExportModalProps> = React.memo(
     const handleSharePubChem = useCallback(async () => {
       if (!moleculeData) return;
       triggerSuccessHaptic();
-      await sharePubChemLink(moleculeData);
+      const ok = await sharePubChemLink(moleculeData);
+      if (!ok) {
+        Alert.alert(
+          "Share Failed",
+          "Could not share the PubChem link. Please try again.",
+          [{ text: "OK" }],
+          { type: "error" },
+        );
+      }
     }, [moleculeData]);
 
     const handleShareFormula = useCallback(async () => {
       if (!moleculeData) return;
       triggerSuccessHaptic();
-      await shareNameAndFormula(moleculeData);
+      const ok = await shareNameAndFormula(moleculeData);
+      if (!ok) {
+        Alert.alert(
+          "Share Failed",
+          "Could not share compound name and formula. Please try again.",
+          [{ text: "OK" }],
+          { type: "error" },
+        );
+      }
     }, [moleculeData]);
 
     const pubchemUrl = useMemo(

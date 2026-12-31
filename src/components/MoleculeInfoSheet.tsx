@@ -5,7 +5,6 @@ import {
   ScrollView,
   Pressable,
   TouchableOpacity,
-  Linking,
   Animated,
   useAnimatedValue,
 } from "react-native";
@@ -23,6 +22,8 @@ import {
   getMoleculeInfoSheetStyles,
 } from "./MoleculeInfoSheet.styles";
 import { triggerImpactLight, triggerSelectionHaptic } from "../utils/haptics";
+import { openExternalUrl } from "../constants/distributions";
+import { Alert } from "./CustomAlert";
 
 export interface MoleculeInfoSheetProps {
   moleculeData: MoleculeInfo;
@@ -423,9 +424,20 @@ export const MoleculeInfoSheet: React.FC<MoleculeInfoSheetProps> = React.memo(
               onPress={() => {
                 triggerSelectionHaptic();
                 if (isValidId(moleculeData.cid)) {
-                  Linking.openURL(
+                  openExternalUrl(
                     `https://pubchem.ncbi.nlm.nih.gov/compound/${moleculeData.cid}`,
-                  );
+                  )
+                    .then((opened) => {
+                      if (!opened) {
+                        Alert.alert(
+                          "Unable to Open Link",
+                          "Could not open the PubChem page. Please try again.",
+                          [{ text: "OK" }],
+                          { type: "error" },
+                        );
+                      }
+                    })
+                    .catch(() => {});
                 }
               }}
               activeOpacity={0.7}
@@ -493,9 +505,20 @@ export const MoleculeInfoSheet: React.FC<MoleculeInfoSheetProps> = React.memo(
                   onPress={() => {
                     triggerSelectionHaptic();
                     if (isValidId(moleculeData.codId)) {
-                      Linking.openURL(
+                      openExternalUrl(
                         `https://www.crystallography.net/cod/${moleculeData.codId}.html`,
-                      );
+                      )
+                        .then((opened) => {
+                          if (!opened) {
+                            Alert.alert(
+                              "Unable to Open Link",
+                              "Could not open the COD page. Please try again.",
+                              [{ text: "OK" }],
+                              { type: "error" },
+                            );
+                          }
+                        })
+                        .catch(() => {});
                     }
                   }}
                   activeOpacity={0.7}

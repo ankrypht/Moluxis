@@ -4,6 +4,7 @@ import { getShareExportModalStyles } from "../ShareExportModal.styles";
 import { getScaleMetrics } from "../../utils/scaling";
 import { MoleculeInfo } from "../../types";
 import * as shareService from "../../services/share/shareService";
+import { Alert } from "../CustomAlert";
 
 // Mock @expo/vector-icons
 jest.mock("@expo/vector-icons", () => {
@@ -448,5 +449,86 @@ describe("ShareExportModal", () => {
     onResetSnapshot.mockClear();
     unmount();
     expect(onResetSnapshot).toHaveBeenCalled();
+  });
+
+  it("shows an error alert when onCaptureFullSnapshot returns null and snapshotUri is null", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const onCaptureFullSnapshot = jest.fn().mockResolvedValue(null);
+
+    const { getByTestId } = render(
+      <ShareExportModal
+        {...defaultProps}
+        snapshotUri={null}
+        onCaptureFullSnapshot={onCaptureFullSnapshot}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.press(getByTestId("action-share-snapshot"));
+    });
+
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Snapshot Unavailable",
+      expect.stringContaining("Could not capture"),
+      [{ text: "OK" }],
+      { type: "error" },
+    );
+    alertSpy.mockRestore();
+  });
+
+  it("shows an error alert when onCaptureFullSnapshot rejects", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const onCaptureFullSnapshot = jest
+      .fn()
+      .mockRejectedValue(new Error("capture boom"));
+
+    const { getByTestId } = render(
+      <ShareExportModal
+        {...defaultProps}
+        onCaptureFullSnapshot={onCaptureFullSnapshot}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.press(getByTestId("action-share-snapshot"));
+    });
+
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Share Failed",
+      expect.stringContaining("3D snapshot"),
+      [{ text: "OK" }],
+      { type: "error" },
+    );
+    alertSpy.mockRestore();
+  });
+
+  it("shows error alerts when shareService methods return false", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    (shareService.shareSnapshotImage as jest.Mock).mockResolvedValueOnce(false);
+    (shareService.shareCompoundDetails as jest.Mock).mockResolvedValueOnce(
+      false,
+    );
+    (shareService.sharePubChemLink as jest.Mock).mockResolvedValueOnce(false);
+    (shareService.shareNameAndFormula as jest.Mock).mockResolvedValueOnce(
+      false,
+    );
+
+    const { getByTestId } = render(<ShareExportModal {...defaultProps} />);
+
+    await act(async () => {
+      fireEvent.press(getByTestId("action-share-snapshot"));
+    });
+    await act(async () => {
+      fireEvent.press(getByTestId("action-share-details"));
+    });
+    await act(async () => {
+      fireEvent.press(getByTestId("action-share-pubchem"));
+    });
+    await act(async () => {
+      fireEvent.press(getByTestId("action-share-formula"));
+    });
+
+    expect(alertSpy).toHaveBeenCalledTimes(4);
+    alertSpy.mockRestore();
   });
 });
