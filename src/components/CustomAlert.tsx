@@ -169,6 +169,8 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = React.memo(
     const insets = passedInsets || DEFAULT_INSETS;
     const [alertData, setAlertData] = useState<CustomAlertPayload | null>(null);
     const currentAlertIdRef = useRef<string | null>(null);
+    const activeAlertRef = useRef<CustomAlertPayload | null>(null);
+    const isMountedRef = useRef(true);
 
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const scaleAnim = useRef(new Animated.Value(0.92)).current;
@@ -189,10 +191,14 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = React.memo(
     }, [alertData, metrics, passedStyles]);
 
     useEffect(() => {
+      isMountedRef.current = true;
       const unsubscribe = customAlertManager.subscribe((incoming) => {
         if (incoming) {
           Keyboard.dismiss();
+          fadeAnim.stopAnimation();
+          scaleAnim.stopAnimation();
           currentAlertIdRef.current = incoming.id;
+          activeAlertRef.current = incoming;
           setAlertData(incoming);
           fadeAnim.setValue(0);
           scaleAnim.setValue(0.92);
@@ -210,35 +216,34 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = React.memo(
             }),
           ]).start();
         } else {
+          const prevAlert = activeAlertRef.current;
           currentAlertIdRef.current = null;
-          setAlertData((prev) => {
-            if (!prev) return null;
-            Animated.parallel([
-              Animated.timing(fadeAnim, {
-                toValue: 0,
-                duration: 130,
-                useNativeDriver: true,
-              }),
-              Animated.timing(scaleAnim, {
-                toValue: 0.94,
-                duration: 130,
-                useNativeDriver: true,
-              }),
-            ]).start((result) => {
-              if (result && !result.finished) return;
-              setAlertData((currentAlert) => {
-                if (currentAlert && currentAlert.id === prev.id) {
-                  return null;
-                }
-                return currentAlert;
-              });
-            });
-            return prev;
+          if (!prevAlert) return;
+
+          Animated.parallel([
+            Animated.timing(fadeAnim, {
+              toValue: 0,
+              duration: 130,
+              useNativeDriver: true,
+            }),
+            Animated.timing(scaleAnim, {
+              toValue: 0.94,
+              duration: 130,
+              useNativeDriver: true,
+            }),
+          ]).start((result) => {
+            if (!isMountedRef.current) return;
+            if (result && !result.finished) return;
+            if (activeAlertRef.current?.id === prevAlert.id) {
+              activeAlertRef.current = null;
+              setAlertData(null);
+            }
           });
         }
       });
 
       return () => {
+        isMountedRef.current = false;
         unsubscribe();
         fadeAnim.stopAnimation();
         scaleAnim.stopAnimation();
@@ -267,16 +272,15 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = React.memo(
             useNativeDriver: true,
           }),
         ]).start((result) => {
+          if (!isMountedRef.current) return;
           if (result && !result.finished) return;
-          setAlertData((currentAlert) => {
-            if (
-              !currentAlert ||
-              (dismissingAlertId && currentAlert.id !== dismissingAlertId)
-            ) {
-              return currentAlert;
-            }
-            return null;
-          });
+          if (
+            !dismissingAlertId ||
+            activeAlertRef.current?.id === dismissingAlertId
+          ) {
+            activeAlertRef.current = null;
+            setAlertData(null);
+          }
           customAlertManager.dismiss(dismissingAlertId ?? undefined);
           onComplete?.();
         });

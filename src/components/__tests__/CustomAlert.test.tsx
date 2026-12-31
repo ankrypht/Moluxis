@@ -516,5 +516,51 @@ describe("CustomAlert Component & Service", () => {
       });
       expect(customAlertManager.getCurrentAlert()).toBeNull();
     });
+
+    it("guards exit animation callbacks when unmounted mid-dismiss", () => {
+      const { queryByTestId, unmount } = render(<CustomAlertModal />);
+
+      act(() => {
+        Alert.alert("Transient Alert", "Will unmount while dismissing", [
+          { text: "OK" },
+        ]);
+      });
+
+      expect(queryByTestId("custom-alert-card")).toBeTruthy();
+
+      act(() => {
+        Alert.dismiss();
+      });
+
+      unmount();
+
+      expect(() => {
+        act(() => {
+          jest.advanceTimersByTime(300);
+        });
+      }).not.toThrow();
+    });
+
+    it("does not trigger Animated.parallel inside a setState updater on programmatic dismiss", () => {
+      const errorSpy = jest
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      const { queryByTestId } = render(<CustomAlertModal />);
+
+      act(() => {
+        Alert.alert("Pure Dismiss", "Checking updater purity");
+      });
+
+      expect(queryByTestId("custom-alert-card")).toBeTruthy();
+
+      act(() => {
+        Alert.dismiss();
+        jest.advanceTimersByTime(200);
+      });
+
+      expect(queryByTestId("custom-alert-card")).toBeNull();
+      expect(errorSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
   });
 });
