@@ -1,4 +1,10 @@
-import React, { useCallback, useRef, useEffect, useMemo } from "react";
+import React, {
+  useCallback,
+  useRef,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   View,
   Text,
@@ -21,6 +27,7 @@ import { SuggestionItem } from "./SuggestionItem";
 import { StructureControls } from "./StructureControls";
 import {
   FloatingHeaderStyles,
+  computeSuggestionsMaxHeight,
   getFloatingHeaderStyles,
 } from "./FloatingHeader.styles";
 import { StructureControlsStyles } from "./StructureControls.styles";
@@ -43,6 +50,11 @@ export interface FloatingHeaderProps {
   styles?: FloatingHeaderStyles & Partial<StructureControlsStyles>;
   onTextChange?: (text: string) => void;
   onFocus?: () => void;
+  onCloseSuggestions?: () => void;
+  disableBackHandler?: boolean;
+  dismissSuggestions?: boolean;
+  keyboardHeight?: number;
+  keyboardTopY?: number | null;
   onSearch: (query?: string) => void;
   onSelectSuggestion?: (item: string) => void;
   onToggleAnimation: () => void;
@@ -71,6 +83,11 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
       styles: passedStyles,
       onSearch,
       onSelectSuggestion,
+      onCloseSuggestions,
+      disableBackHandler = false,
+      dismissSuggestions = false,
+      keyboardHeight = 0,
+      keyboardTopY = null,
       onToggleAnimation,
       onSelectFormat,
       onMoleculeUpdate,
@@ -85,30 +102,39 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
 
     const localInputRef = useRef<TextInputInstance>(null);
     const inputRef = searchInputRef || localInputRef;
+    const [headerBottom, setHeaderBottom] = useState(0);
 
     const metrics = useScaleMetrics();
     const ownStyles = useMemo(
-      () => getFloatingHeaderStyles(metrics),
-      [metrics],
+      () =>
+        getFloatingHeaderStyles(metrics, {
+          keyboardHeight,
+          keyboardTopY,
+          headerBottom,
+        }),
+      [metrics, keyboardHeight, keyboardTopY, headerBottom],
     );
     const styles = passedStyles ?? ownStyles;
 
-    const autocomplete = useAutocomplete();
+    const {
+      searchText: internalSearchText,
+      setSearchText: setInternalSearchText,
+      suggestions: internalSuggestions,
+      showSuggestions: internalShowSuggestions,
+      setShowSuggestions: setInternalShowSuggestions,
+      handleTextChange: handleInternalTextChange,
+      clearSuggestions: clearInternalSuggestions,
+    } = useAutocomplete();
     const isControlled = props.searchText !== undefined;
-    const searchText = isControlled
-      ? props.searchText!
-      : autocomplete.searchText;
+    const searchText = isControlled ? props.searchText! : internalSearchText;
     const suggestions =
-      props.suggestions !== undefined
-        ? props.suggestions
-        : autocomplete.suggestions;
+      props.suggestions !== undefined ? props.suggestions : internalSuggestions;
     const showSuggestions =
       props.showSuggestions !== undefined
         ? props.showSuggestions
-        : autocomplete.showSuggestions;
-    const onTextChange = props.onTextChange || autocomplete.handleTextChange;
-    const onFocus =
-      props.onFocus || (() => autocomplete.setShowSuggestions(true));
+        : internalShowSuggestions;
+    const onTextChange = props.onTextChange || handleInternalTextChange;
+    const onFocus = props.onFocus || (() => setInternalShowSuggestions(true));
 
     const lastMoleculeKeyRef = useRef<string | null>(null);
     const currentKey = moleculeData?.cid || moleculeData?.name || null;
@@ -118,35 +144,59 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
       if (currentKey === null && isLoading) return;
       if (currentKey !== lastMoleculeKeyRef.current) {
         lastMoleculeKeyRef.current = currentKey;
-        autocomplete.setSearchText(moleculeData?.name || "");
-        autocomplete.clearSuggestions();
+        setInternalSearchText(moleculeData?.name || "");
+        clearInternalSuggestions();
       }
-    }, [currentKey, moleculeData?.name, isControlled, isLoading, autocomplete]);
+    }, [
+      currentKey,
+      moleculeData?.name,
+      isControlled,
+      isLoading,
+      setInternalSearchText,
+      clearInternalSuggestions,
+    ]);
+
+    useEffect(() => {
+      if (!isControlled && dismissSuggestions) {
+        clearInternalSuggestions();
+      }
+    }, [isControlled, dismissSuggestions, clearInternalSuggestions]);
 
     const isSuggestionsDropdownVisible =
       showSuggestions && suggestions.length > 0;
 
     useEffect(() => {
-      if (!isSuggestionsDropdownVisible) return;
+      if (!isSuggestionsDropdownVisible || disableBackHandler) return;
       const backHandler = BackHandler.addEventListener(
         "hardwareBackPress",
         () => {
-          if (!isControlled) {
-            autocomplete.clearSuggestions();
+          if (isControlled) {
+            if (onCloseSuggestions) {
+              onCloseSuggestions();
+              return true;
+            }
+            return false;
           }
+          clearInternalSuggestions();
           return true;
         },
       );
       return () => backHandler.remove();
-    }, [isSuggestionsDropdownVisible, isControlled, autocomplete]);
+    }, [
+      isSuggestionsDropdownVisible,
+      disableBackHandler,
+      isControlled,
+      onCloseSuggestions,
+      clearInternalSuggestions,
+    ]);
 
     const handleSelectSuggestion = useCallback(
       (item: string) => {
         inputRef.current?.blur();
         Keyboard.dismiss();
         if (!isControlled) {
-          autocomplete.setSearchText(item);
-          autocomplete.clearSuggestions();
+          setInternalSearchText(item);
+          clearInternalSuggestions();
         }
         if (onSelectSuggestion) {
           onSelectSuggestion(item);
@@ -154,25 +204,43 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
           onSearch(item);
         }
       },
-      [inputRef, isControlled, autocomplete, onSelectSuggestion, onSearch],
+      [
+        inputRef,
+        isControlled,
+        setInternalSearchText,
+        clearInternalSuggestions,
+        onSelectSuggestion,
+        onSearch,
+      ],
     );
 
     const handleSubmitSearch = useCallback(() => {
       inputRef.current?.blur();
       Keyboard.dismiss();
       if (!isControlled) {
-        autocomplete.clearSuggestions();
+        clearInternalSuggestions();
       }
       onSearch(searchText.trim() || undefined);
-    }, [inputRef, isControlled, autocomplete, onSearch, searchText]);
+    }, [
+      inputRef,
+      isControlled,
+      clearInternalSuggestions,
+      onSearch,
+      searchText,
+    ]);
 
     const handleClear = useCallback(() => {
       if (!isControlled) {
-        autocomplete.setSearchText("");
-        autocomplete.clearSuggestions();
+        setInternalSearchText("");
+        clearInternalSuggestions();
       }
       onClear?.();
-    }, [isControlled, autocomplete, onClear]);
+    }, [
+      isControlled,
+      setInternalSearchText,
+      clearInternalSuggestions,
+      onClear,
+    ]);
 
     const renderSuggestionItem = useCallback(
       ({ item }: { item: string }) => (
@@ -183,6 +251,28 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
 
     const { width, height } = useWindowDimensions();
     const isTablet = Math.min(width, height) >= 600;
+    const suggestionsMaxHeight = useMemo(
+      () =>
+        computeSuggestionsMaxHeight({
+          height: height > 0 ? height : metrics.height,
+          isLandscape,
+          insets: metrics.insets,
+          scaleSize: metrics.scaleSize,
+          keyboardHeight,
+          keyboardTopY,
+          headerBottom,
+        }),
+      [
+        height,
+        metrics.height,
+        metrics.insets,
+        metrics.scaleSize,
+        isLandscape,
+        keyboardHeight,
+        keyboardTopY,
+        headerBottom,
+      ],
+    );
 
     const actionIconSize = isLandscape && !isTablet ? 18 : 20;
     const actionButtonStyle = isLandscape
@@ -273,8 +363,10 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
           <View
             pointerEvents="box-none"
             onLayout={(e) => {
-              const { y, height } = e.nativeEvent.layout;
-              onLayoutHeader?.(Math.round(y + height));
+              const { y, height: measuredHeight } = e.nativeEvent.layout;
+              const nextBottom = Math.round(y + measuredHeight);
+              setHeaderBottom(nextBottom);
+              onLayoutHeader?.(nextBottom);
             }}
           >
             <View
@@ -336,6 +428,7 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
                     value={searchText}
                     onChangeText={onTextChange}
                     onFocus={onFocus}
+                    disableFullscreenUI={true}
                     returnKeyType="search"
                     onSubmitEditing={() => {
                       triggerSelectionHaptic();
@@ -442,7 +535,10 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
                 keyExtractor={(item, index) => `${item}-${index}`}
                 renderItem={renderSuggestionItem}
                 keyboardShouldPersistTaps="handled"
-                style={styles.suggestionsList}
+                style={[
+                  styles.suggestionsList,
+                  { maxHeight: suggestionsMaxHeight },
+                ]}
               />
             </View>
           )}

@@ -150,6 +150,72 @@ describe("useAppBackHandler", () => {
     expect(defaultOptions.onClearToShowcase).toHaveBeenCalledTimes(1);
   });
 
+  it("dismisses autocomplete suggestions before clearing to showcase", () => {
+    renderHook(() =>
+      useAppBackHandler({
+        ...defaultOptions,
+        showSuggestions: true,
+        canClearToShowcase: true,
+      }),
+    );
+
+    const handler = backSpy.mock.calls[0][1];
+    const result = handler();
+
+    expect(result).toBe(true);
+    expect(defaultOptions.onCloseSuggestions).toHaveBeenCalledTimes(1);
+    expect(defaultOptions.onClearToShowcase).not.toHaveBeenCalled();
+  });
+
+  it("prioritizes modals, sheets, display options, and Zen mode over showSuggestions", () => {
+    renderHook(() =>
+      useAppBackHandler({
+        ...defaultOptions,
+        showHistoryModal: true,
+        showSuggestions: true,
+      }),
+    );
+    expect(backSpy.mock.calls[0][1]()).toBe(true);
+    expect(defaultOptions.onCloseHistoryModal).toHaveBeenCalledTimes(1);
+    expect(defaultOptions.onCloseSuggestions).not.toHaveBeenCalled();
+
+    jest.clearAllMocks();
+    renderHook(() =>
+      useAppBackHandler({
+        ...defaultOptions,
+        showInfo: true,
+        showSuggestions: true,
+      }),
+    );
+    expect(backSpy.mock.calls[0][1]()).toBe(true);
+    expect(defaultOptions.onCloseInfo).toHaveBeenCalledTimes(1);
+    expect(defaultOptions.onCloseSuggestions).not.toHaveBeenCalled();
+
+    jest.clearAllMocks();
+    renderHook(() =>
+      useAppBackHandler({
+        ...defaultOptions,
+        showDisplayOptions: true,
+        showSuggestions: true,
+      }),
+    );
+    expect(backSpy.mock.calls[0][1]()).toBe(true);
+    expect(defaultOptions.onCloseDisplayOptions).toHaveBeenCalledTimes(1);
+    expect(defaultOptions.onCloseSuggestions).not.toHaveBeenCalled();
+
+    jest.clearAllMocks();
+    renderHook(() =>
+      useAppBackHandler({
+        ...defaultOptions,
+        showControls: false,
+        showSuggestions: true,
+      }),
+    );
+    expect(backSpy.mock.calls[0][1]()).toBe(true);
+    expect(defaultOptions.onExitZenMode).toHaveBeenCalledTimes(1);
+    expect(defaultOptions.onCloseSuggestions).not.toHaveBeenCalled();
+  });
+
   it("removes subscription when unmounted", () => {
     const removeMock = jest.fn();
     backSpy.mockReturnValue({ remove: removeMock });

@@ -7,18 +7,57 @@ import {
 } from "../constants/theme";
 import {
   ScaleMetrics,
+  Insets,
   REFERENCE_WIDTH,
   REFERENCE_HEIGHT,
 } from "../utils/scaling";
 
-export const getFloatingHeaderStyles = ({
+export interface SuggestionsMaxHeightOptions {
+  height: number;
+  isLandscape: boolean;
+  insets: Insets;
+  scaleSize: (size: number, factor?: number) => number;
+  keyboardHeight?: number;
+  keyboardTopY?: number | null;
+  headerBottom?: number;
+}
+
+export function computeSuggestionsMaxHeight({
+  height,
   isLandscape,
   insets,
   scaleSize,
-  hScaleSize,
-  width,
-  height,
-}: ScaleMetrics) => {
+  keyboardHeight = 0,
+  keyboardTopY = null,
+  headerBottom = 0,
+}: SuggestionsMaxHeightOptions): number {
+  const defaultMaxHeight = isLandscape ? scaleSize(130) : scaleSize(180);
+  const visibleBottom =
+    keyboardTopY != null && keyboardTopY > 0
+      ? Math.min(height, keyboardTopY)
+      : keyboardHeight > 0
+        ? height - keyboardHeight
+        : height - insets.bottom;
+  const headerReserve =
+    headerBottom > 0
+      ? headerBottom
+      : isLandscape
+        ? Math.max(insets.top, scaleSize(8)) + scaleSize(56)
+        : insets.top + scaleSize(132);
+  const availableHeight = visibleBottom - headerReserve - scaleSize(16);
+  return Math.max(scaleSize(44), Math.min(defaultMaxHeight, availableHeight));
+}
+
+export interface FloatingHeaderStyleOptions {
+  keyboardHeight?: number;
+  keyboardTopY?: number | null;
+  headerBottom?: number;
+}
+
+export const getFloatingHeaderStyles = (
+  { isLandscape, insets, scaleSize, hScaleSize, width, height }: ScaleMetrics,
+  options: FloatingHeaderStyleOptions = {},
+) => {
   const safeWidth = width ?? (isLandscape ? REFERENCE_HEIGHT : REFERENCE_WIDTH);
   const safeHeight =
     height ?? (isLandscape ? REFERENCE_WIDTH : REFERENCE_HEIGHT);
@@ -29,6 +68,15 @@ export const getFloatingHeaderStyles = ({
     safeHeight,
     isLandscape,
   );
+  const suggestionsMaxHeight = computeSuggestionsMaxHeight({
+    height: safeHeight,
+    isLandscape,
+    insets,
+    scaleSize,
+    keyboardHeight: options.keyboardHeight,
+    keyboardTopY: options.keyboardTopY,
+    headerBottom: options.headerBottom,
+  });
 
   return StyleSheet.create({
     floatingHeaderContainer: {
@@ -189,7 +237,7 @@ export const getFloatingHeaderStyles = ({
       alignSelf: "center",
     },
     suggestionsList: {
-      maxHeight: isLandscape ? scaleSize(130) : scaleSize(180),
+      maxHeight: suggestionsMaxHeight,
     },
     controlsRow: {
       flexDirection: "row",

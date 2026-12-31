@@ -1632,3 +1632,113 @@ describe("About Moluxis Modal & Top Showcase Banner", () => {
     expect(queryByTestId("about-modal")).toBeNull();
   });
 });
+
+describe("Batch 4 Overlay Transitions, Autocomplete Persistence & Display/Info Mutual Exclusion", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
+    mockMoleculeData = {
+      name: "Caffeine",
+      formula: "C8H10N4O2",
+      molecularWeight: "194.19",
+      cid: "2519",
+      sdf2d: "sdf2d-data",
+      sdf3d: "sdf3d-data",
+      properties: {
+        iupacName: "1,3,7-trimethylpurine-2,6-dione",
+      },
+      safety: {},
+    };
+  });
+
+  it("closes active overlays and exits Zen mode on molecule deep-link selection (#16)", async () => {
+    const { getByText, getByTestId, queryByTestId, queryByLabelText } = render(
+      <App />,
+    );
+
+    // Open Share modal
+    await act(async () => {
+      fireEvent.press(getByTestId("header-share-button"));
+    });
+    expect(getByTestId("share-preview-card")).toBeTruthy();
+
+    // Trigger deep link while Share modal is open
+    const linkingListener = Array.from(mockLinkingListeners)[0];
+    expect(linkingListener).toBeDefined();
+    await act(async () => {
+      linkingListener({ url: "moluxis://molecule?query=Aspirin" });
+    });
+
+    expect(mockSelectSuggestion).toHaveBeenCalledWith("Aspirin");
+    expect(queryByTestId("share-preview-card")).toBeNull();
+
+    // Enter Zen mode and verify deep link exits Zen mode
+    await act(async () => {
+      fireEvent.press(getByText("Zen"));
+    });
+    expect(queryByTestId("header-share-button")).toBeNull();
+
+    await act(async () => {
+      linkingListener({ url: "moluxis://molecule?query=Ethanol" });
+    });
+    expect(mockSelectSuggestion).toHaveBeenCalledWith("Ethanol");
+    expect(getByTestId("header-share-button")).toBeTruthy();
+    expect(queryByLabelText("Exit Zen mode")).toBeNull();
+  });
+
+  it("preserves search input text across Zen and Measure transitions (#18)", async () => {
+    const { getByPlaceholderText, getByText, getByLabelText } = render(<App />);
+
+    const input = getByPlaceholderText("Search by name or formula");
+    await act(async () => {
+      fireEvent.changeText(input, "dopamine");
+    });
+    expect(input.props.value).toBe("dopamine");
+
+    // Enter and exit Zen mode
+    await act(async () => {
+      fireEvent.press(getByText("Zen"));
+    });
+    await act(async () => {
+      fireEvent.press(getByLabelText("Exit Zen mode"));
+    });
+    expect(getByPlaceholderText("Search by name or formula").props.value).toBe(
+      "dopamine",
+    );
+
+    // Enter and exit Measure mode
+    await act(async () => {
+      fireEvent.press(getByLabelText("Toggle measurement mode"));
+    });
+    await act(async () => {
+      fireEvent.press(getByLabelText("Close measurement tool"));
+    });
+    expect(getByPlaceholderText("Search by name or formula").props.value).toBe(
+      "dopamine",
+    );
+  });
+
+  it("closes Info sheet when opening Display options (#19a)", async () => {
+    const { getByLabelText, queryByLabelText, getByText } = render(<App />);
+
+    // Open Info sheet
+    await act(async () => {
+      fireEvent.press(getByLabelText("Toggle molecule information"));
+    });
+    expect(
+      getByLabelText("Toggle molecule information").props.accessibilityState
+        .selected,
+    ).toBe(true);
+
+    // Open Display options
+    await act(async () => {
+      fireEvent.press(getByLabelText("Toggle display and style options"));
+    });
+
+    expect(getByText("Display Options")).toBeTruthy();
+    expect(
+      queryByLabelText("Toggle molecule information")?.props.accessibilityState
+        .selected,
+    ).toBe(false);
+  });
+});

@@ -1,7 +1,11 @@
 import React from "react";
+import { BackHandler } from "react-native";
 import { render, fireEvent } from "@testing-library/react-native";
 import { FloatingHeader } from "../FloatingHeader";
-import { getFloatingHeaderStyles } from "../FloatingHeader.styles";
+import {
+  computeSuggestionsMaxHeight,
+  getFloatingHeaderStyles,
+} from "../FloatingHeader.styles";
 import { getStructureControlsStyles } from "../StructureControls.styles";
 import { getScaleMetrics } from "../../utils/scaling";
 import { MoleculeInfo } from "../../types";
@@ -389,6 +393,165 @@ describe("FloatingHeader Component & Styles", () => {
       expect(
         getByPlaceholderText("Search by name or formula").props.value,
       ).toBe("badquery");
+    });
+
+    it("sets disableFullscreenUI={true} on the search TextInput", () => {
+      const styles = getCombinedStyles(844, 390, landscapeInsets);
+      const { getByPlaceholderText } = render(
+        <FloatingHeader
+          isLoading={false}
+          moleculeData={null}
+          isLandscape={true}
+          showInfo={false}
+          isAnimated={false}
+          structureFormat="3d"
+          styles={styles}
+          onSearch={jest.fn()}
+          onToggleAnimation={jest.fn()}
+          onSelectFormat={jest.fn()}
+        />,
+      );
+
+      expect(
+        getByPlaceholderText("Search by name or formula").props
+          .disableFullscreenUI,
+      ).toBe(true);
+    });
+
+    it("returns false from controlled-mode BackHandler when no onCloseSuggestions is provided", () => {
+      const backSpy = jest.spyOn(BackHandler, "addEventListener");
+      const styles = getCombinedStyles(390, 844);
+
+      render(
+        <FloatingHeader
+          searchText="caf"
+          suggestions={["Caffeine"]}
+          showSuggestions={true}
+          isLoading={false}
+          moleculeData={null}
+          isLandscape={false}
+          showInfo={false}
+          isAnimated={false}
+          structureFormat="3d"
+          styles={styles}
+          onTextChange={jest.fn()}
+          onFocus={jest.fn()}
+          onSearch={jest.fn()}
+          onToggleAnimation={jest.fn()}
+          onSelectFormat={jest.fn()}
+        />,
+      );
+
+      expect(backSpy).toHaveBeenCalledWith(
+        "hardwareBackPress",
+        expect.any(Function),
+      );
+      const handler = backSpy.mock.calls[0][1] as () => boolean;
+      expect(handler()).toBe(false);
+      backSpy.mockRestore();
+    });
+
+    it("invokes onCloseSuggestions and returns true in controlled-mode BackHandler", () => {
+      const backSpy = jest.spyOn(BackHandler, "addEventListener");
+      const onCloseSuggestions = jest.fn();
+      const styles = getCombinedStyles(390, 844);
+
+      render(
+        <FloatingHeader
+          searchText="caf"
+          suggestions={["Caffeine"]}
+          showSuggestions={true}
+          onCloseSuggestions={onCloseSuggestions}
+          isLoading={false}
+          moleculeData={null}
+          isLandscape={false}
+          showInfo={false}
+          isAnimated={false}
+          structureFormat="3d"
+          styles={styles}
+          onTextChange={jest.fn()}
+          onFocus={jest.fn()}
+          onSearch={jest.fn()}
+          onToggleAnimation={jest.fn()}
+          onSelectFormat={jest.fn()}
+        />,
+      );
+
+      const handler = backSpy.mock.calls[0][1] as () => boolean;
+      expect(handler()).toBe(true);
+      expect(onCloseSuggestions).toHaveBeenCalledTimes(1);
+      backSpy.mockRestore();
+    });
+
+    it("skips registering BackHandler when disableBackHandler is true", () => {
+      const backSpy = jest.spyOn(BackHandler, "addEventListener");
+      const styles = getCombinedStyles(390, 844);
+
+      render(
+        <FloatingHeader
+          searchText="caf"
+          suggestions={["Caffeine"]}
+          showSuggestions={true}
+          onCloseSuggestions={jest.fn()}
+          disableBackHandler={true}
+          isLoading={false}
+          moleculeData={null}
+          isLandscape={false}
+          showInfo={false}
+          isAnimated={false}
+          structureFormat="3d"
+          styles={styles}
+          onTextChange={jest.fn()}
+          onFocus={jest.fn()}
+          onSearch={jest.fn()}
+          onToggleAnimation={jest.fn()}
+          onSelectFormat={jest.fn()}
+        />,
+      );
+
+      expect(backSpy).not.toHaveBeenCalled();
+      backSpy.mockRestore();
+    });
+
+    it("bounds suggestionsList maxHeight to available keyboard height in landscape", () => {
+      const scaleSize = (n: number) => n;
+
+      // Overlay keyboard in phone landscape (360dp tall, 180dp keyboard)
+      expect(
+        computeSuggestionsMaxHeight({
+          height: 360,
+          isLandscape: true,
+          insets: landscapeInsets,
+          scaleSize,
+          keyboardHeight: 180,
+          headerBottom: 60,
+        }),
+      ).toBe(104);
+
+      // adjustResize where window already shrank to 200dp and keyboardTopY is 200
+      expect(
+        computeSuggestionsMaxHeight({
+          height: 200,
+          isLandscape: true,
+          insets: landscapeInsets,
+          scaleSize,
+          keyboardHeight: 160,
+          keyboardTopY: 200,
+          headerBottom: 60,
+        }),
+      ).toBe(124);
+
+      // Extreme cramped viewport floors at 44
+      expect(
+        computeSuggestionsMaxHeight({
+          height: 220,
+          isLandscape: true,
+          insets: landscapeInsets,
+          scaleSize,
+          keyboardHeight: 150,
+          headerBottom: 60,
+        }),
+      ).toBe(44);
     });
   });
 });

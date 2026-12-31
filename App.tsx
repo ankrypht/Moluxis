@@ -28,6 +28,7 @@ import {
   useNotificationsAndUpdates,
 } from "./src/hooks/useNotificationsAndUpdates";
 import { useSystemUI } from "./src/hooks/useSystemUI";
+import { useAutocomplete } from "./src/hooks/useAutocomplete";
 import { useSnapshotCapture } from "./src/hooks/useSnapshotCapture";
 import {
   MeasurementProvider,
@@ -85,7 +86,7 @@ function MoleculeExplorer() {
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
 
-  const { isKeyboardVisible } = useSystemUI();
+  const { isKeyboardVisible, keyboardHeight, keyboardTopY } = useSystemUI();
 
   // Visualization & View State
   const searchInputRef = useRef<TextInputInstance>(null);
@@ -192,6 +193,8 @@ function MoleculeExplorer() {
         height={height}
         isLandscape={isLandscape}
         isKeyboardVisible={isKeyboardVisible}
+        keyboardHeight={keyboardHeight}
+        keyboardTopY={keyboardTopY}
         searchInputRef={searchInputRef}
         moleculeViewerRef={moleculeViewerRef}
         vizStyle={vizStyle}
@@ -243,6 +246,8 @@ interface MoleculeExplorerContentProps {
   height: number;
   isLandscape: boolean;
   isKeyboardVisible: boolean;
+  keyboardHeight: number;
+  keyboardTopY: number | null;
   searchInputRef: React.RefObject<TextInputInstance | null>;
   moleculeViewerRef: React.RefObject<MoleculeViewerRef | null>;
   vizStyle: VisualizationType;
@@ -293,6 +298,8 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
   height,
   isLandscape,
   isKeyboardVisible,
+  keyboardHeight,
+  keyboardTopY,
   searchInputRef,
   moleculeViewerRef,
   vizStyle,
@@ -416,29 +423,34 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
     [setStructureFormat, handleCloseMeasure],
   );
 
-  const handleSearch = useCallback(
-    (query?: string) => {
-      searchInputRef.current?.blur();
-      Keyboard.dismiss();
-      setIsAnimated(false);
-      handleCloseMeasure();
-      searchMolecule(query);
-    },
-    [searchMolecule, setIsAnimated, handleCloseMeasure, searchInputRef],
-  );
+  const {
+    searchText,
+    setSearchText,
+    suggestions,
+    showSuggestions,
+    setShowSuggestions,
+    handleTextChange,
+    clearSuggestions,
+  } = useAutocomplete();
 
-  const handleSelectSuggestion = useCallback(
-    (item: string) => {
-      searchInputRef.current?.blur();
-      Keyboard.dismiss();
-      setIsAnimated(false);
-      handleCloseMeasure();
-      selectSuggestion(item);
-    },
-    [selectSuggestion, setIsAnimated, handleCloseMeasure, searchInputRef],
-  );
+  const lastMoleculeKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const currentKey = moleculeData?.cid || moleculeData?.name || null;
+    if (currentKey === null && isLoading) return;
+    if (currentKey !== lastMoleculeKeyRef.current) {
+      lastMoleculeKeyRef.current = currentKey;
+      setSearchText(moleculeData?.name || "");
+      clearSuggestions();
+    }
+  }, [
+    moleculeData?.cid,
+    moleculeData?.name,
+    isLoading,
+    setSearchText,
+    clearSuggestions,
+  ]);
 
-  const handleClearToShowcase = useCallback(() => {
+  const resetOverlaysForTransition = useCallback(() => {
     searchInputRef.current?.blur();
     Keyboard.dismiss();
     setIsAnimated(false);
@@ -448,17 +460,55 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
     setShowHistoryModal(false);
     setShowShareModal(false);
     setShowAboutModal(false);
-    clearMolecule();
+    setShowControls(true);
+    resetSnapshot();
   }, [
-    clearMolecule,
-    handleCloseMeasure,
-    setIsAnimated,
     searchInputRef,
+    setIsAnimated,
+    handleCloseMeasure,
     setShowInfo,
     setShowDisplayOptions,
     setShowHistoryModal,
     setShowShareModal,
     setShowAboutModal,
+    setShowControls,
+    resetSnapshot,
+  ]);
+
+  const handleSearch = useCallback(
+    (query?: string) => {
+      clearSuggestions();
+      resetOverlaysForTransition();
+      searchMolecule(query);
+    },
+    [clearSuggestions, resetOverlaysForTransition, searchMolecule],
+  );
+
+  const handleSelectSuggestion = useCallback(
+    (item: string) => {
+      setSearchText(item);
+      clearSuggestions();
+      resetOverlaysForTransition();
+      selectSuggestion(item);
+    },
+    [
+      setSearchText,
+      clearSuggestions,
+      resetOverlaysForTransition,
+      selectSuggestion,
+    ],
+  );
+
+  const handleClearToShowcase = useCallback(() => {
+    setSearchText("");
+    clearSuggestions();
+    resetOverlaysForTransition();
+    clearMolecule();
+  }, [
+    setSearchText,
+    clearSuggestions,
+    resetOverlaysForTransition,
+    clearMolecule,
   ]);
 
   const handleToggleCurrentBookmark = useCallback(() => {
@@ -543,7 +593,8 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
 
   const handleToggleDisplayOptions = useCallback(() => {
     setShowDisplayOptions((prev) => !prev);
-  }, [setShowDisplayOptions]);
+    setShowInfo(false);
+  }, [setShowDisplayOptions, setShowInfo]);
 
   const handleToggleLabels = useCallback(() => {
     setShowLabels((prev) => !prev);
@@ -647,6 +698,18 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
     Alert.handleBackPress();
   }, []);
 
+  const isOverlayOpen = Boolean(
+    hasActiveAlert ||
+    showHistoryModal ||
+    showShareModal ||
+    showAboutModal ||
+    showUpdateModal ||
+    showWhatsNewModal ||
+    showDevTestModal ||
+    showInfo ||
+    showDisplayOptions,
+  );
+
   const isInteracting = Boolean(
     isKeyboardVisible ||
     hasActiveAlert ||
@@ -656,6 +719,22 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
     showUpdateModal ||
     showWhatsNewModal ||
     showDevTestModal,
+  );
+
+  useEffect(() => {
+    if (isOverlayOpen || isMeasuring || !showControls) {
+      clearSuggestions();
+    }
+  }, [isOverlayOpen, isMeasuring, showControls, clearSuggestions]);
+
+  const handleSearchFocus = useCallback(() => {
+    if (!isOverlayOpen && !isMeasuring && showControls) {
+      setShowSuggestions(true);
+    }
+  }, [isOverlayOpen, isMeasuring, showControls, setShowSuggestions]);
+
+  const isSuggestionsVisible = Boolean(
+    showControls && !isMeasuring && showSuggestions && suggestions.length > 0,
   );
 
   // Hardware Back Button Navigation
@@ -682,6 +761,8 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
     onCloseDisplayOptions: handleCloseDisplayOptions,
     showControls,
     onExitZenMode: handleExitZenMode,
+    showSuggestions: isSuggestionsVisible,
+    onCloseSuggestions: clearSuggestions,
     canClearToShowcase: Boolean(moleculeData || isLoading),
     onClearToShowcase: handleClearToShowcase,
   });
@@ -719,6 +800,15 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
       {showControls && !isMeasuring && (
         <FloatingHeader
           searchInputRef={searchInputRef}
+          searchText={searchText}
+          suggestions={suggestions}
+          showSuggestions={showSuggestions}
+          onTextChange={handleTextChange}
+          onFocus={handleSearchFocus}
+          onCloseSuggestions={clearSuggestions}
+          disableBackHandler={true}
+          keyboardHeight={keyboardHeight}
+          keyboardTopY={keyboardTopY}
           isLoading={isLoading}
           moleculeData={moleculeData}
           isLandscape={isLandscape}

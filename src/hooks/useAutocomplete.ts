@@ -87,6 +87,7 @@ export const useAutocomplete = () => {
     // Cancel the in-flight fetch so we don't waste network / battery
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
+    setSuggestions([]);
     setShowSuggestions(false);
   }, []);
 
