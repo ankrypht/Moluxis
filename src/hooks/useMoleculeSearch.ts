@@ -2,7 +2,11 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { Keyboard } from "react-native";
 import { Alert } from "../components/CustomAlert";
 import { MoleculeInfo } from "../types";
-import { fetchMoleculeData } from "../services/pubchem/searchHelper";
+import {
+  fetchMoleculeMetadataFields,
+  fetchMoleculeStructureData,
+  mergeMoleculeMetadata,
+} from "../services/pubchem/searchHelper";
 import { isAbortError } from "../services/pubchem/utils";
 import { useStoreReview } from "./useStoreReview";
 import {
@@ -118,12 +122,28 @@ export const useMoleculeSearch = () => {
   const { incrementSearchCountAndReview } = useStoreReview();
   const activeSearchIdRef = useRef(0);
   const searchAbortControllerRef = useRef<AbortController | null>(null);
+  const currentMoleculeRef = useRef<MoleculeInfo | null>(null);
 
-  // Cancel any pending search on unmount
+  // Cancel any pending search or background hydration on unmount
   useEffect(() => {
     return () => {
       searchAbortControllerRef.current?.abort();
     };
+  }, []);
+
+  const setActiveMolecule = useCallback((molecule: MoleculeInfo | null) => {
+    currentMoleculeRef.current = molecule;
+    setMoleculeData(molecule);
+  }, []);
+
+  const updateMoleculeData = useCallback((updated: MoleculeInfo) => {
+    const current = currentMoleculeRef.current;
+    if (!current || getCanonicalKey(current) !== getCanonicalKey(updated)) {
+      return;
+    }
+    currentMoleculeRef.current = updated;
+    cacheMoleculeInRam(updated.name, updated);
+    setMoleculeData(updated);
   }, []);
 
   const searchMolecule = useCallback(
@@ -137,7 +157,7 @@ export const useMoleculeSearch = () => {
       const normalizedTerm = trimmedTerm.toLowerCase();
       const currentSearchId = ++activeSearchIdRef.current;
 
-      // Abort any prior in-flight search
+      // Abort any prior in-flight search or background metadata hydration
       searchAbortControllerRef.current?.abort();
       const controller = new AbortController();
       searchAbortControllerRef.current = controller;
@@ -146,7 +166,7 @@ export const useMoleculeSearch = () => {
       const ramCached = getMoleculeFromRam(trimmedTerm);
       if (ramCached) {
         setIsLoading(false);
-        setMoleculeData(ramCached);
+        setActiveMolecule(ramCached);
         incrementSearchCountAndReview();
         return;
       }
@@ -157,14 +177,14 @@ export const useMoleculeSearch = () => {
         cacheMoleculeInRam(normalizedTerm, bundled);
 
         setIsLoading(false);
-        setMoleculeData(bundled);
+        setActiveMolecule(bundled);
         incrementSearchCountAndReview();
         return;
       }
 
-      // Synchronously initiate loading state before any async storage/network gaps
+      // Synchronously initiate loading state while preserving the previous moleculeData
+      // so a failed search never strands the user on HomeScreen.
       setIsLoading(true);
-      setMoleculeData(null);
 
       // 3. Tier 2: Check Persistent Disk Cache (AsyncStorage) with a single normalized lookup
       const diskCached = await getCachedMolecule(trimmedTerm);
@@ -180,14 +200,18 @@ export const useMoleculeSearch = () => {
         cacheMoleculeInRam(normalizedTerm, diskCached);
 
         setIsLoading(false);
-        setMoleculeData(diskCached);
+        setActiveMolecule(diskCached);
         incrementSearchCountAndReview();
         return;
       }
 
-      // 4. Fallback to Network (Rate-limited through RequestQueue)
+      // 4. Fallback to Network (Structure first, then background metadata hydration)
+      let structureResult: { molecule: MoleculeInfo; cid: number };
       try {
-        const result = await fetchMoleculeData(term, controller.signal);
+        structureResult = await fetchMoleculeStructureData(
+          term,
+          controller.signal,
+        );
 
         // Guard against race conditions: ignore if superseded by another search
         if (
@@ -197,13 +221,9 @@ export const useMoleculeSearch = () => {
           return;
         }
 
-        // Store in Tier 1 RAM cache
-        cacheMoleculeInRam(normalizedTerm, result);
-
-        // Store in Tier 2 Disk cache in background
-        saveCachedMolecule(result, false, trimmedTerm).catch(() => {});
-
-        setMoleculeData(result);
+        // Render 3D/2D structure immediately before metadata endpoints resolve
+        setActiveMolecule(structureResult.molecule);
+        setIsLoading(false);
         // Successful search!
         incrementSearchCountAndReview();
       } catch (error) {
@@ -242,13 +262,42 @@ export const useMoleculeSearch = () => {
         } else {
           Alert.alert("Error", "Network error. Please try again.");
         }
+        return;
       } finally {
         if (currentSearchId === activeSearchIdRef.current) {
           setIsLoading(false);
         }
       }
+
+      // 5. Hydrate MoleculeInfoSheet metadata in the background before caching complete record
+      const initialCanonicalKey = getCanonicalKey(structureResult.molecule);
+      void fetchMoleculeMetadataFields(structureResult.cid, controller.signal)
+        .then((metadata) => {
+          if (
+            currentSearchId !== activeSearchIdRef.current ||
+            controller.signal.aborted
+          ) {
+            return;
+          }
+
+          const current = currentMoleculeRef.current;
+          if (!current || getCanonicalKey(current) !== initialCanonicalKey) {
+            return;
+          }
+
+          const hydrated = mergeMoleculeMetadata(current, metadata);
+
+          // Store complete hydrated record in RAM and Disk cache
+          cacheMoleculeInRam(normalizedTerm, hydrated);
+          saveCachedMolecule(hydrated, false, trimmedTerm).catch(() => {});
+
+          setActiveMolecule(hydrated);
+        })
+        .catch(() => {
+          // Non-fatal: keep the rendered structure active without persisting an incomplete record
+        });
     },
-    [incrementSearchCountAndReview],
+    [incrementSearchCountAndReview, setActiveMolecule],
   );
 
   const selectSuggestion = useCallback(
@@ -263,9 +312,9 @@ export const useMoleculeSearch = () => {
     searchAbortControllerRef.current?.abort();
     searchAbortControllerRef.current = null;
     Keyboard.dismiss();
-    setMoleculeData(null);
+    setActiveMolecule(null);
     setIsLoading(false);
-  }, []);
+  }, [setActiveMolecule]);
 
   return {
     isLoading,
@@ -273,5 +322,6 @@ export const useMoleculeSearch = () => {
     searchMolecule,
     selectSuggestion,
     clearMolecule,
+    updateMoleculeData,
   };
 };

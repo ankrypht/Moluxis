@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import {
   View,
   Text,
@@ -17,6 +17,7 @@ import {
 import { useScaleMetrics } from "../utils/scaling";
 import { triggerSelectionHaptic, triggerWarningHaptic } from "../utils/haptics";
 import { fetchSdf } from "../services/pubchem/api";
+import { isAbortError } from "../services/pubchem/utils";
 import { saveCachedMolecule } from "../services/storage/moleculeDiskCache";
 import { cacheMoleculeInRam } from "../hooks/useMoleculeSearch";
 
@@ -26,6 +27,7 @@ export interface StructureControlsProps {
   structureFormat: "3d" | "2d";
   onToggleAnimation: () => void;
   onSelectFormat: (format: "3d" | "2d") => void;
+  onMoleculeUpdate?: (updated: MoleculeInfo) => void;
   styles?: StructureControlsStyles;
   isLandscape?: boolean;
   isCompact?: boolean;
@@ -39,6 +41,7 @@ export const StructureControls: React.FC<StructureControlsProps> = React.memo(
     structureFormat,
     onToggleAnimation,
     onSelectFormat,
+    onMoleculeUpdate,
     styles: passedStyles,
     isLandscape = false,
     isCompact: isCompactProp,
@@ -51,7 +54,29 @@ export const StructureControls: React.FC<StructureControlsProps> = React.memo(
     );
     const styles =
       passedStyles && passedStyles.toggleContainer ? passedStyles : ownStyles;
-    const [isLoading2d, setIsLoading2d] = useState(false);
+    const [loading2dCid, setLoading2dCid] = useState<string | null>(null);
+    const isLoading2d = loading2dCid === moleculeData.cid;
+
+    const isMountedRef = useRef(true);
+    const activeCidRef = useRef(moleculeData.cid);
+    const fetch2dAbortControllerRef = useRef<AbortController | null>(null);
+
+    useEffect(() => {
+      isMountedRef.current = true;
+      return () => {
+        isMountedRef.current = false;
+        fetch2dAbortControllerRef.current?.abort();
+        fetch2dAbortControllerRef.current = null;
+      };
+    }, []);
+
+    useEffect(() => {
+      if (activeCidRef.current !== moleculeData.cid) {
+        fetch2dAbortControllerRef.current?.abort();
+        fetch2dAbortControllerRef.current = null;
+        activeCidRef.current = moleculeData.cid;
+      }
+    }, [moleculeData.cid]);
 
     const isCompact = Boolean(isLandscape && (isCompactProp ?? showInfo));
     const has3d = Boolean(moleculeData.sdf3d || moleculeData.useCif);
@@ -94,36 +119,81 @@ export const StructureControls: React.FC<StructureControlsProps> = React.memo(
       // Fetch 2D SDF on-demand
       if (isLoading2d) return;
 
-      setIsLoading2d(true);
+      const requestedCid = moleculeData.cid;
+      const requestedMolecule = moleculeData;
+      fetch2dAbortControllerRef.current?.abort();
+      const controller = new AbortController();
+      fetch2dAbortControllerRef.current = controller;
+
+      setLoading2dCid(requestedCid);
       try {
-        const cidNum = Number(moleculeData.cid);
-        const sdf2dText = await fetchSdf(cidNum, false);
+        const cidNum = Number(requestedCid);
+        const sdf2dText = await fetchSdf(cidNum, false, controller.signal);
+
+        if (
+          !isMountedRef.current ||
+          controller.signal.aborted ||
+          activeCidRef.current !== requestedCid
+        ) {
+          return;
+        }
 
         if (sdf2dText) {
-          moleculeData.sdf2d = sdf2dText;
-          moleculeData.has2d = true;
+          const updatedMolecule: MoleculeInfo = {
+            ...requestedMolecule,
+            sdf2d: sdf2dText,
+            has2d: true,
+          };
 
-          saveCachedMolecule(moleculeData).catch(() => {});
-          cacheMoleculeInRam(moleculeData.name, moleculeData);
+          if (onMoleculeUpdate) {
+            onMoleculeUpdate(updatedMolecule);
+          } else {
+            cacheMoleculeInRam(updatedMolecule.name, updatedMolecule);
+          }
+          saveCachedMolecule(updatedMolecule).catch(() => {});
 
           triggerSelectionHaptic();
           onSelectFormat("2d");
         } else {
-          moleculeData.has2d = false;
+          const updatedMolecule: MoleculeInfo = {
+            ...requestedMolecule,
+            has2d: false,
+          };
+
+          if (onMoleculeUpdate) {
+            onMoleculeUpdate(updatedMolecule);
+          } else {
+            cacheMoleculeInRam(updatedMolecule.name, updatedMolecule);
+          }
+
           triggerWarningHaptic();
           Alert.alert(
             "2D Structure Unavailable",
             "No 2D structure data available for this compound.",
           );
         }
-      } catch {
+      } catch (error) {
+        if (
+          !isMountedRef.current ||
+          controller.signal.aborted ||
+          activeCidRef.current !== requestedCid ||
+          isAbortError(error, controller.signal)
+        ) {
+          return;
+        }
+
         triggerWarningHaptic();
         Alert.alert(
           "Connection Error",
           "Unable to download 2D structure data. Please check your internet connection.",
         );
       } finally {
-        setIsLoading2d(false);
+        if (fetch2dAbortControllerRef.current === controller) {
+          fetch2dAbortControllerRef.current = null;
+        }
+        if (isMountedRef.current && activeCidRef.current === requestedCid) {
+          setLoading2dCid((prev) => (prev === requestedCid ? null : prev));
+        }
       }
     };
 

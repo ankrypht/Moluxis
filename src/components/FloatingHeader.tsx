@@ -47,6 +47,7 @@ export interface FloatingHeaderProps {
   onSelectSuggestion?: (item: string) => void;
   onToggleAnimation: () => void;
   onSelectFormat: (format: "3d" | "2d") => void;
+  onMoleculeUpdate?: (updated: MoleculeInfo) => void;
   onLayoutHeader?: (height: number) => void;
   onClear?: () => void;
   isBookmarked?: boolean;
@@ -72,6 +73,7 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
       onSelectSuggestion,
       onToggleAnimation,
       onSelectFormat,
+      onMoleculeUpdate,
       onLayoutHeader,
       onClear,
       isBookmarked,
@@ -113,12 +115,13 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
 
     useEffect(() => {
       if (isControlled) return;
+      if (currentKey === null && isLoading) return;
       if (currentKey !== lastMoleculeKeyRef.current) {
         lastMoleculeKeyRef.current = currentKey;
         autocomplete.setSearchText(moleculeData?.name || "");
         autocomplete.clearSuggestions();
       }
-    }, [currentKey, moleculeData?.name, isControlled, autocomplete]);
+    }, [currentKey, moleculeData?.name, isControlled, isLoading, autocomplete]);
 
     const isSuggestionsDropdownVisible =
       showSuggestions && suggestions.length > 0;
@@ -415,6 +418,7 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
                     structureFormat={structureFormat}
                     onToggleAnimation={onToggleAnimation}
                     onSelectFormat={onSelectFormat}
+                    onMoleculeUpdate={onMoleculeUpdate}
                     styles={
                       passedStyles && "toggleContainer" in passedStyles
                         ? (passedStyles as any)

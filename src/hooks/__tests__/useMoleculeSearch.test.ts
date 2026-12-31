@@ -11,9 +11,11 @@ import {
 } from "../useMoleculeSearch";
 import { PubChemThrottledError } from "../../services/pubchem/circuitBreaker";
 import {
-  fetchMoleculeDetails,
+  fetchMoleculeMetadata,
+  fetchMoleculeStructure,
   fetchCompoundByName,
 } from "../../services/pubchem/api";
+import { saveCachedMolecule } from "../../services/storage/moleculeDiskCache";
 
 // Mock React Native APIs using spyOn
 jest.spyOn(Alert, "alert").mockImplementation(() => {});
@@ -31,8 +33,17 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
 jest.mock("../../services/pubchem/api", () => ({
   fetchAutocomplete: jest.fn(),
   fetchCompoundByName: jest.fn(),
-  fetchMoleculeDetails: jest.fn(),
+  fetchMoleculeStructure: jest.fn(),
+  fetchMoleculeMetadata: jest.fn(),
 }));
+
+jest.mock("../../services/storage/moleculeDiskCache", () => {
+  const actual = jest.requireActual("../../services/storage/moleculeDiskCache");
+  return {
+    ...actual,
+    saveCachedMolecule: jest.fn(async () => {}),
+  };
+});
 
 // Mock bundled molecules dataset for test isolation
 jest.mock("../../constants/bundledMoleculeData", () => {
@@ -122,10 +133,11 @@ describe("useMoleculeSearch", () => {
         PC_Compounds: [{ id: { id: { cid: 123 } }, props: [] }],
       });
 
-      (fetchMoleculeDetails as jest.Mock).mockResolvedValueOnce({
+      (fetchMoleculeStructure as jest.Mock).mockResolvedValueOnce({
         sdfText3d: "",
         sdfText2d: "",
         cifText: "",
+        codId: null,
         useCif: false,
       });
 
@@ -158,7 +170,14 @@ describe("useMoleculeSearch", () => {
         ],
       });
 
-      (fetchMoleculeDetails as jest.Mock).mockResolvedValueOnce({
+      (fetchMoleculeStructure as jest.Mock).mockResolvedValueOnce({
+        sdfText3d: mockSdf,
+        sdfText2d: "2d sdf data",
+        cifText: "",
+        codId: null,
+        useCif: false,
+      });
+      (fetchMoleculeMetadata as jest.Mock).mockResolvedValueOnce({
         propsJson: null,
         ghsJson: null,
         synonymsJson: {
@@ -169,11 +188,6 @@ describe("useMoleculeSearch", () => {
             Information: [{ Description: "Water description" }],
           },
         },
-        sdfText3d: mockSdf,
-        sdfText2d: "2d sdf data",
-        cifText: "",
-        codId: null,
-        useCif: false,
       });
 
       const { result } = renderHook(() => useMoleculeSearch());
@@ -209,16 +223,18 @@ describe("useMoleculeSearch", () => {
         ],
       });
 
-      (fetchMoleculeDetails as jest.Mock).mockResolvedValueOnce({
-        propsJson: null,
-        ghsJson: null,
-        synonymsJson: null,
-        descJson: null,
+      (fetchMoleculeStructure as jest.Mock).mockResolvedValueOnce({
         sdfText3d: mockSdf,
         sdfText2d: "2d sdf",
         cifText: "",
         codId: null,
         useCif: false,
+      });
+      (fetchMoleculeMetadata as jest.Mock).mockResolvedValueOnce({
+        propsJson: null,
+        ghsJson: null,
+        synonymsJson: null,
+        descJson: null,
       });
 
       const { result } = renderHook(() => useMoleculeSearch());
@@ -271,16 +287,18 @@ describe("useMoleculeSearch", () => {
           },
         ],
       });
-      (fetchMoleculeDetails as jest.Mock).mockResolvedValueOnce({
-        propsJson: null,
-        ghsJson: null,
-        synonymsJson: null,
-        descJson: null,
+      (fetchMoleculeStructure as jest.Mock).mockResolvedValueOnce({
         sdfText3d: "aspirin 3d sdf",
         sdfText2d: "aspirin 2d sdf",
         cifText: "",
         codId: null,
         useCif: false,
+      });
+      (fetchMoleculeMetadata as jest.Mock).mockResolvedValueOnce({
+        propsJson: null,
+        ghsJson: null,
+        synonymsJson: null,
+        descJson: null,
       });
 
       const { result } = renderHook(() => useMoleculeSearch());
@@ -515,6 +533,229 @@ describe("useMoleculeSearch", () => {
       // compound_1 and compound_13 should still be in RAM cache
       expect(getMoleculeFromRam("compound_1")).not.toBeNull();
       expect(getMoleculeFromRam("compound_13")).not.toBeNull();
+    });
+
+    it("renders structure immediately before background metadata hydration completes and caches only after hydration", async () => {
+      let resolveMetadata: (val: any) => void = () => {};
+      const metadataPromise = new Promise((resolve) => {
+        resolveMetadata = resolve;
+      });
+
+      (fetchCompoundByName as jest.Mock).mockResolvedValueOnce({
+        PC_Compounds: [
+          {
+            id: { id: { cid: 962 } },
+            props: [
+              { urn: { label: "Molecular Formula" }, value: { sval: "H2O" } },
+            ],
+          },
+        ],
+      });
+      (fetchMoleculeStructure as jest.Mock).mockResolvedValueOnce({
+        sdfText3d: "water 3d sdf",
+        sdfText2d: "",
+        cifText: "",
+        codId: null,
+        useCif: false,
+      });
+      (fetchMoleculeMetadata as jest.Mock).mockReturnValueOnce(metadataPromise);
+
+      const { result } = renderHook(() => useMoleculeSearch());
+
+      await act(async () => {
+        await result.current.searchMolecule("water");
+      });
+
+      // Immediately rendered with structure while metadata is still pending
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.moleculeData?.sdf3d).toBe("water 3d sdf");
+      expect(result.current.moleculeData?.synonyms).toEqual([]);
+      expect(saveCachedMolecule).not.toHaveBeenCalled();
+      expect(getMoleculeFromRam("water")).toBeNull();
+
+      // Now metadata resolves in background
+      await act(async () => {
+        resolveMetadata({
+          propsJson: null,
+          ghsJson: null,
+          synonymsJson: {
+            InformationList: { Information: [{ Synonym: ["Oxidane"] }] },
+          },
+          descJson: {
+            InformationList: { Information: [{ Description: "Pure water." }] },
+          },
+        });
+        await Promise.resolve();
+      });
+
+      expect(result.current.moleculeData?.synonyms).toEqual(["Oxidane"]);
+      expect(result.current.moleculeData?.description).toBe("Pure water.");
+      expect(getMoleculeFromRam("water")?.synonyms).toEqual(["Oxidane"]);
+      expect(saveCachedMolecule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cid: "962",
+          synonyms: ["Oxidane"],
+          description: "Pure water.",
+        }),
+        false,
+        "water",
+      );
+    });
+
+    it("aborts and discards stale background metadata when switching molecules mid-hydration", async () => {
+      let resolveWaterMeta: (val: any) => void = () => {};
+      let waterSignal: AbortSignal | undefined;
+
+      (fetchCompoundByName as jest.Mock).mockResolvedValueOnce({
+        PC_Compounds: [{ id: { id: { cid: 962 } }, props: [] }],
+      });
+      (fetchMoleculeStructure as jest.Mock).mockResolvedValueOnce({
+        sdfText3d: "water 3d sdf",
+        sdfText2d: "",
+        cifText: "",
+        codId: null,
+        useCif: false,
+      });
+      (fetchMoleculeMetadata as jest.Mock).mockImplementationOnce(
+        (_cid: number, signal?: AbortSignal) => {
+          waterSignal = signal;
+          return new Promise((resolve) => {
+            resolveWaterMeta = resolve;
+          });
+        },
+      );
+
+      const { result } = renderHook(() => useMoleculeSearch());
+
+      await act(async () => {
+        await result.current.searchMolecule("water");
+      });
+
+      expect(result.current.moleculeData?.cid).toBe("962");
+      expect(waterSignal?.aborted).toBe(false);
+
+      // Switch to bundled Caffeine mid-hydration
+      act(() => {
+        result.current.searchMolecule("Caffeine");
+      });
+
+      expect(waterSignal?.aborted).toBe(true);
+      expect(result.current.moleculeData?.name).toBe("Caffeine");
+
+      // Stale water metadata resolves late
+      await act(async () => {
+        resolveWaterMeta({
+          propsJson: null,
+          ghsJson: null,
+          synonymsJson: {
+            InformationList: { Information: [{ Synonym: ["STALE"] }] },
+          },
+          descJson: null,
+        });
+        await Promise.resolve();
+      });
+
+      expect(result.current.moleculeData?.name).toBe("Caffeine");
+      expect(getMoleculeFromRam("water")).toBeNull();
+      expect(saveCachedMolecule).not.toHaveBeenCalled();
+    });
+
+    it("preserves previous moleculeData when a subsequent search fails", async () => {
+      const consoleSpy = jest
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      const { result } = renderHook(() => useMoleculeSearch());
+
+      // Load Caffeine first
+      act(() => {
+        result.current.searchMolecule("Caffeine");
+      });
+      expect(result.current.moleculeData?.name).toBe("Caffeine");
+
+      // Search nonexistent compound
+      (fetchCompoundByName as jest.Mock).mockResolvedValueOnce({
+        PC_Compounds: [],
+      });
+
+      await act(async () => {
+        await result.current.searchMolecule("does_not_exist");
+      });
+
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.moleculeData?.name).toBe("Caffeine");
+      expect(Alert.alert).toHaveBeenCalledWith(
+        "Not Found",
+        "Could not find a molecule with that name.",
+      );
+
+      consoleSpy.mockRestore();
+    });
+
+    it("preserves on-demand sdf2d update when background metadata resolves afterward and ignores stale updates", async () => {
+      let resolveMeta: (val: any) => void = () => {};
+      (fetchCompoundByName as jest.Mock).mockResolvedValueOnce({
+        PC_Compounds: [{ id: { id: { cid: 962 } }, props: [] }],
+      });
+      (fetchMoleculeStructure as jest.Mock).mockResolvedValueOnce({
+        sdfText3d: "water 3d sdf",
+        sdfText2d: "",
+        cifText: "",
+        codId: null,
+        useCif: false,
+      });
+      (fetchMoleculeMetadata as jest.Mock).mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveMeta = resolve;
+        }),
+      );
+
+      const { result } = renderHook(() => useMoleculeSearch());
+
+      await act(async () => {
+        await result.current.searchMolecule("water");
+      });
+
+      const initialMol = result.current.moleculeData!;
+
+      // Stale update for another CID is ignored
+      act(() => {
+        result.current.updateMoleculeData({
+          ...initialMol,
+          cid: "99999",
+          name: "other",
+          sdf2d: "wrong",
+        });
+      });
+      expect(result.current.moleculeData?.cid).toBe("962");
+
+      // Valid on-demand 2D update (non-mutating)
+      act(() => {
+        result.current.updateMoleculeData({
+          ...initialMol,
+          sdf2d: "fetched 2d sdf",
+          has2d: true,
+        });
+      });
+      expect(initialMol.sdf2d).toBe("");
+      expect(result.current.moleculeData?.sdf2d).toBe("fetched 2d sdf");
+
+      // Metadata resolves late and must preserve sdf2d + has2d
+      await act(async () => {
+        resolveMeta({
+          propsJson: null,
+          ghsJson: null,
+          synonymsJson: {
+            InformationList: { Information: [{ Synonym: ["Aqua"] }] },
+          },
+          descJson: null,
+        });
+        await Promise.resolve();
+      });
+
+      expect(result.current.moleculeData?.sdf2d).toBe("fetched 2d sdf");
+      expect(result.current.moleculeData?.has2d).toBe(true);
+      expect(result.current.moleculeData?.synonyms).toEqual(["Aqua"]);
     });
   });
 });

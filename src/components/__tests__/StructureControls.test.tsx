@@ -123,9 +123,10 @@ describe("StructureControls Component", () => {
     alertSpy.mockRestore();
   });
 
-  it("downloads 2D SDF on demand when pressed and switches to 2D view on success", async () => {
+  it("downloads 2D SDF on demand when pressed, avoids mutating prop, and switches to 2D view on success", async () => {
     mockFetchSdf.mockResolvedValueOnce("fetched 2d sdf");
     const handleSelectFormat = jest.fn();
+    const handleMoleculeUpdate = jest.fn();
 
     const moleculeDeferred2D: MoleculeInfo = {
       ...mockMoleculeData,
@@ -139,6 +140,7 @@ describe("StructureControls Component", () => {
         structureFormat="3d"
         onToggleAnimation={jest.fn()}
         onSelectFormat={handleSelectFormat}
+        onMoleculeUpdate={handleMoleculeUpdate}
         styles={styles}
       />,
     );
@@ -146,21 +148,33 @@ describe("StructureControls Component", () => {
     const button2D = getByLabelText("2D Structure");
     fireEvent.press(button2D);
 
-    expect(mockFetchSdf).toHaveBeenCalledWith(2519, false);
+    expect(mockFetchSdf).toHaveBeenCalledWith(
+      2519,
+      false,
+      expect.any(AbortSignal),
+    );
 
     await act(async () => {
       await Promise.resolve();
     });
 
-    expect(moleculeDeferred2D.sdf2d).toBe("fetched 2d sdf");
+    expect(moleculeDeferred2D.sdf2d).toBe("");
+    expect(handleMoleculeUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cid: "2519",
+        sdf2d: "fetched 2d sdf",
+        has2d: true,
+      }),
+    );
     expect(handleSelectFormat).toHaveBeenCalledWith("2d");
     expect(mockTriggerSelectionHaptic).toHaveBeenCalled();
   });
 
-  it("shows alert when on-demand 2D SDF fetch fails", async () => {
+  it("updates has2d to false without mutating prop when PubChem confirms 2D is unavailable", async () => {
     const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-    mockFetchSdf.mockRejectedValueOnce(new Error("Network error"));
+    mockFetchSdf.mockResolvedValueOnce("");
     const handleSelectFormat = jest.fn();
+    const handleMoleculeUpdate = jest.fn();
 
     const moleculeDeferred2D: MoleculeInfo = {
       ...mockMoleculeData,
@@ -174,6 +188,48 @@ describe("StructureControls Component", () => {
         structureFormat="3d"
         onToggleAnimation={jest.fn()}
         onSelectFormat={handleSelectFormat}
+        onMoleculeUpdate={handleMoleculeUpdate}
+        styles={styles}
+      />,
+    );
+
+    fireEvent.press(getByLabelText("2D Structure"));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(moleculeDeferred2D.has2d).toBeUndefined();
+    expect(handleMoleculeUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ cid: "2519", has2d: false }),
+    );
+    expect(alertSpy).toHaveBeenCalledWith(
+      "2D Structure Unavailable",
+      "No 2D structure data available for this compound.",
+    );
+    expect(handleSelectFormat).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+  });
+
+  it("shows Connection Error alert without disabling has2d when on-demand 2D SDF fetch fails", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockFetchSdf.mockRejectedValueOnce(new Error("Network error"));
+    const handleSelectFormat = jest.fn();
+    const handleMoleculeUpdate = jest.fn();
+
+    const moleculeDeferred2D: MoleculeInfo = {
+      ...mockMoleculeData,
+      sdf2d: "",
+    };
+
+    const { getByLabelText } = render(
+      <StructureControls
+        moleculeData={moleculeDeferred2D}
+        isAnimated={false}
+        structureFormat="3d"
+        onToggleAnimation={jest.fn()}
+        onSelectFormat={handleSelectFormat}
+        onMoleculeUpdate={handleMoleculeUpdate}
         styles={styles}
       />,
     );
@@ -189,8 +245,113 @@ describe("StructureControls Component", () => {
       "Connection Error",
       expect.any(String),
     );
+    expect(moleculeDeferred2D.has2d).toBeUndefined();
+    expect(handleMoleculeUpdate).not.toHaveBeenCalled();
     expect(handleSelectFormat).not.toHaveBeenCalled();
     alertSpy.mockRestore();
+  });
+
+  it("aborts in-flight 2D fetch on unmount and suppresses stale callbacks", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    let resolveFetch: (val: string) => void = () => {};
+    let capturedSignal: AbortSignal | undefined;
+    mockFetchSdf.mockImplementationOnce(
+      (_cid: number, _is3d: boolean, signal?: AbortSignal) => {
+        capturedSignal = signal;
+        return new Promise((resolve) => {
+          resolveFetch = resolve;
+        });
+      },
+    );
+
+    const handleSelectFormat = jest.fn();
+    const handleMoleculeUpdate = jest.fn();
+
+    const { getByLabelText, unmount } = render(
+      <StructureControls
+        moleculeData={{ ...mockMoleculeData, sdf2d: "" }}
+        isAnimated={false}
+        structureFormat="3d"
+        onToggleAnimation={jest.fn()}
+        onSelectFormat={handleSelectFormat}
+        onMoleculeUpdate={handleMoleculeUpdate}
+        styles={styles}
+      />,
+    );
+
+    fireEvent.press(getByLabelText("2D Structure"));
+    expect(capturedSignal?.aborted).toBe(false);
+
+    unmount();
+    expect(capturedSignal?.aborted).toBe(true);
+
+    await act(async () => {
+      resolveFetch("stale 2d sdf");
+      await Promise.resolve();
+    });
+
+    expect(handleMoleculeUpdate).not.toHaveBeenCalled();
+    expect(handleSelectFormat).not.toHaveBeenCalled();
+    expect(alertSpy).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+  });
+
+  it("aborts in-flight 2D fetch when active molecule CID changes", async () => {
+    let resolveFetch: (val: string) => void = () => {};
+    let capturedSignal: AbortSignal | undefined;
+    mockFetchSdf.mockImplementationOnce(
+      (_cid: number, _is3d: boolean, signal?: AbortSignal) => {
+        capturedSignal = signal;
+        return new Promise((resolve) => {
+          resolveFetch = resolve;
+        });
+      },
+    );
+
+    const handleSelectFormat = jest.fn();
+    const handleMoleculeUpdate = jest.fn();
+
+    const { getByLabelText, rerender } = render(
+      <StructureControls
+        moleculeData={{ ...mockMoleculeData, sdf2d: "" }}
+        isAnimated={false}
+        structureFormat="3d"
+        onToggleAnimation={jest.fn()}
+        onSelectFormat={handleSelectFormat}
+        onMoleculeUpdate={handleMoleculeUpdate}
+        styles={styles}
+      />,
+    );
+
+    fireEvent.press(getByLabelText("2D Structure"));
+    expect(capturedSignal?.aborted).toBe(false);
+
+    rerender(
+      <StructureControls
+        moleculeData={{
+          ...mockMoleculeData,
+          cid: "2244",
+          name: "Aspirin",
+          sdf2d: "",
+        }}
+        isAnimated={false}
+        structureFormat="3d"
+        onToggleAnimation={jest.fn()}
+        onSelectFormat={handleSelectFormat}
+        onMoleculeUpdate={handleMoleculeUpdate}
+        styles={styles}
+      />,
+    );
+
+    expect(capturedSignal?.aborted).toBe(true);
+
+    await act(async () => {
+      resolveFetch("stale caffeine 2d");
+      await Promise.resolve();
+    });
+
+    expect(handleMoleculeUpdate).not.toHaveBeenCalled();
+    expect(handleSelectFormat).not.toHaveBeenCalled();
   });
 
   it("shows an alert when 3D structure is unavailable and pressed", () => {

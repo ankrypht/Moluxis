@@ -78,6 +78,7 @@ function MoleculeExplorer() {
     searchMolecule,
     selectSuggestion,
     clearMolecule,
+    updateMoleculeData,
   } = useMoleculeSearch();
 
   const insets = useSafeAreaInsets();
@@ -185,6 +186,7 @@ function MoleculeExplorer() {
         searchMolecule={searchMolecule}
         selectSuggestion={selectSuggestion}
         clearMolecule={clearMolecule}
+        updateMoleculeData={updateMoleculeData}
         insets={insets}
         width={width}
         height={height}
@@ -235,6 +237,7 @@ interface MoleculeExplorerContentProps {
   searchMolecule: (query?: string) => Promise<void>;
   selectSuggestion: (item: string) => void;
   clearMolecule: () => void;
+  updateMoleculeData: (updated: MoleculeInfo) => void;
   insets: EdgeInsets;
   width: number;
   height: number;
@@ -284,6 +287,7 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
   searchMolecule,
   selectSuggestion,
   clearMolecule,
+  updateMoleculeData,
   insets,
   width,
   height,
@@ -726,6 +730,7 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
           onSelectSuggestion={handleSelectSuggestion}
           onToggleAnimation={toggleAnimation}
           onSelectFormat={handleSelectFormat}
+          onMoleculeUpdate={updateMoleculeData}
           onLayoutHeader={setHeaderHeight}
           onClear={handleClearToShowcase}
           isBookmarked={isCurrentBookmarked}
@@ -758,6 +763,7 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
                 structureFormat={structureFormat}
                 onToggleAnimation={toggleAnimation}
                 onSelectFormat={handleSelectFormat}
+                onMoleculeUpdate={updateMoleculeData}
                 isLandscape={true}
                 showInfo={showInfo}
                 isCompact={showInfo || showShareModal}

@@ -1038,5 +1038,42 @@ describe("MoleculeViewer", () => {
       expect(queryByTestId("render-fallback-card")).toBeNull();
       expect(getByTestId("molecule-webview")).toBeTruthy();
     });
+
+    it("shows loading overlay while isLoading is true even when moleculeData is already loaded and keeps WebView mounted", () => {
+      const { getByTestId, getByText, queryByText, rerender } = render(
+        <MoleculeViewer
+          moleculeData={sampleMolecule}
+          isLoading={false}
+          structureFormat="3d"
+          vizStyle="ballStick"
+          showLabels={false}
+          isAnimated={false}
+          styles={mockStyles}
+        />,
+      );
+
+      const webview = getByTestId("molecule-webview");
+      act(() => {
+        webview.props.onMessage({
+          nativeEvent: { data: JSON.stringify({ type: "WEBVIEW_READY" }) },
+        });
+      });
+      expect(queryByText("Generating 3D Structure...")).toBeNull();
+
+      rerender(
+        <MoleculeViewer
+          moleculeData={sampleMolecule}
+          isLoading={true}
+          structureFormat="3d"
+          vizStyle="ballStick"
+          showLabels={false}
+          isAnimated={false}
+          styles={mockStyles}
+        />,
+      );
+
+      expect(getByTestId("molecule-webview")).toBeTruthy();
+      expect(getByText("Generating 3D Structure...")).toBeTruthy();
+    });
   });
 });

@@ -726,8 +726,7 @@ export const MoleculeViewer = React.memo(
             </View>
           )}
           {!hasRenderCrashed &&
-            ((isLoading && !moleculeData) ||
-              (moleculeData && !isViewerReady)) && (
+            (isLoading || (moleculeData && !isViewerReady)) && (
               <View style={styles.loadingOverlay} pointerEvents="none">
                 <ActivityIndicator size="large" color={COLORS.primary} />
                 <Text allowFontScaling={false} style={styles.loadingText}>

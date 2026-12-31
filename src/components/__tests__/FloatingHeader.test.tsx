@@ -269,5 +269,126 @@ describe("FloatingHeader Component & Styles", () => {
       fireEvent.press(getByText("Caffeine"));
       expect(mockSelect).toHaveBeenCalledWith("Caffeine");
     });
+
+    it("preserves searchText in uncontrolled mode when currentKey becomes null while isLoading is true", () => {
+      const styles = getCombinedStyles(390, 844);
+
+      const { getByPlaceholderText, rerender } = render(
+        <FloatingHeader
+          isLoading={false}
+          moleculeData={mockMoleculeData}
+          isLandscape={false}
+          showInfo={false}
+          isAnimated={false}
+          structureFormat="3d"
+          styles={styles}
+          onSearch={jest.fn()}
+          onToggleAnimation={jest.fn()}
+          onSelectFormat={jest.fn()}
+        />,
+      );
+
+      const input = getByPlaceholderText("Search by name or formula");
+      expect(input.props.value).toBe("Caffeine");
+
+      fireEvent.changeText(input, "zzznonexistent");
+      expect(input.props.value).toBe("zzznonexistent");
+
+      // Simulate loading with null moleculeData
+      rerender(
+        <FloatingHeader
+          isLoading={true}
+          moleculeData={null}
+          isLandscape={false}
+          showInfo={false}
+          isAnimated={false}
+          structureFormat="3d"
+          styles={styles}
+          onSearch={jest.fn()}
+          onToggleAnimation={jest.fn()}
+          onSelectFormat={jest.fn()}
+        />,
+      );
+
+      expect(
+        getByPlaceholderText("Search by name or formula").props.value,
+      ).toBe("zzznonexistent");
+
+      // Explicit clear (isLoading becomes false with null moleculeData) clears searchText
+      rerender(
+        <FloatingHeader
+          isLoading={false}
+          moleculeData={null}
+          isLandscape={false}
+          showInfo={false}
+          isAnimated={false}
+          structureFormat="3d"
+          styles={styles}
+          onSearch={jest.fn()}
+          onToggleAnimation={jest.fn()}
+          onSelectFormat={jest.fn()}
+        />,
+      );
+
+      expect(
+        getByPlaceholderText("Search by name or formula").props.value,
+      ).toBe("");
+    });
+
+    it("preserves user query in uncontrolled mode when moleculeData stays active across a failed search", () => {
+      const styles = getCombinedStyles(390, 844);
+
+      const { getByPlaceholderText, rerender } = render(
+        <FloatingHeader
+          isLoading={false}
+          moleculeData={mockMoleculeData}
+          isLandscape={false}
+          showInfo={false}
+          isAnimated={false}
+          structureFormat="3d"
+          styles={styles}
+          onSearch={jest.fn()}
+          onToggleAnimation={jest.fn()}
+          onSelectFormat={jest.fn()}
+        />,
+      );
+
+      const input = getByPlaceholderText("Search by name or formula");
+      fireEvent.changeText(input, "badquery");
+
+      rerender(
+        <FloatingHeader
+          isLoading={true}
+          moleculeData={mockMoleculeData}
+          isLandscape={false}
+          showInfo={false}
+          isAnimated={false}
+          structureFormat="3d"
+          styles={styles}
+          onSearch={jest.fn()}
+          onToggleAnimation={jest.fn()}
+          onSelectFormat={jest.fn()}
+        />,
+      );
+
+      rerender(
+        <FloatingHeader
+          isLoading={false}
+          moleculeData={mockMoleculeData}
+          isLandscape={false}
+          showInfo={false}
+          isAnimated={false}
+          structureFormat="3d"
+          styles={styles}
+          onSearch={jest.fn()}
+          onToggleAnimation={jest.fn()}
+          onSelectFormat={jest.fn()}
+        />,
+      );
+
+      expect(
+        getByPlaceholderText("Search by name or formula").props.value,
+      ).toBe("badquery");
+    });
   });
 });
