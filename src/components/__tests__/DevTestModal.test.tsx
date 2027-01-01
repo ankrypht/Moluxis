@@ -32,7 +32,7 @@ jest.mock("expo-notifications", () => ({
 }));
 
 jest.mock("expo-application", () => ({
-  nativeApplicationVersion: "2.1.1",
+  nativeApplicationVersion: "2.2.1",
 }));
 
 jest.mock("expo-constants", () => ({

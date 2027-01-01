@@ -69,6 +69,13 @@ jest.mock("../../constants/bundledMoleculeData", () => {
     BUNDLED_MOLECULES_BY_CID: {
       "2519": caffeine,
     },
+    getBundledMolecule: jest.fn((term: string) => {
+      if (!term || typeof term !== "string" || !term.trim()) return null;
+      const norm = term.trim().toLowerCase();
+      const trim = term.trim();
+      if (norm === "caffeine" || trim === "2519") return caffeine;
+      return null;
+    }),
   };
 });
 

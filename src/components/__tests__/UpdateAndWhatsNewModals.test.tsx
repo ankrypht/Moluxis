@@ -18,8 +18,8 @@ jest.mock("../../services/updates/appUpdateChecker", () => ({
 
 jest.mock("../../services/updates/updateNoticeService", () => ({
   CURRENT_RELEASE_NOTES: {
-    version: "2.1.1",
-    releaseDate: "October 2026",
+    version: "2.2.1",
+    releaseDate: "November 2026",
     features: ["Feature A"],
     improvements: ["Improvement B"],
     fixes: ["Fix C"],
@@ -119,7 +119,7 @@ describe("UpdateAvailableModal & WhatsNewModal", () => {
       fireEvent.press(getByTestId("whats-new-dismiss-button"));
     });
 
-    expect(markCurrentVersionSeen).toHaveBeenCalledWith("2.1.1");
+    expect(markCurrentVersionSeen).toHaveBeenCalledWith("2.2.1");
     expect(onClose).toHaveBeenCalled();
   });
 });

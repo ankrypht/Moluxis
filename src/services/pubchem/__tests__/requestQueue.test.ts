@@ -1,5 +1,10 @@
 import { RequestQueue } from "../requestQueue";
 import { pubChemCircuitBreaker } from "../circuitBreaker";
+import pkg from "../../../../package.json";
+
+jest.mock("expo-application", () => ({
+  nativeApplicationVersion: null,
+}));
 
 describe("RequestQueue", () => {
   let queue: RequestQueue;
@@ -83,8 +88,18 @@ describe("RequestQueue", () => {
 
     const callArgs = mockFetch.mock.calls[0];
     const headers: Headers = callArgs[1].headers;
-    expect(headers.get("User-Agent")).toContain("Moluxis/2.0");
+    expect(headers.get("User-Agent")).toContain(`Moluxis/${pkg.version}`);
     expect(headers.get("Accept")).toContain("application/json");
+  });
+
+  it("removes abort event listener after queued task settles", async () => {
+    const controller = new AbortController();
+    const removeSpy = jest.spyOn(controller.signal, "removeEventListener");
+
+    await queue.enqueue(async () => "done", controller.signal);
+
+    expect(removeSpy).toHaveBeenCalledWith("abort", expect.any(Function));
+    removeSpy.mockRestore();
   });
 
   it("should slow down when X-Throttling-Control indicates Red or Yellow", async () => {

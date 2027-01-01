@@ -7,6 +7,7 @@ import {
   resetSavedFeaturedCategory,
   resetCategoryTabsScrollOffset,
 } from "../src/components/HomeScreen";
+import { clearMoleculeCache } from "../src/hooks/useMoleculeSearch";
 import { Alert } from "../src/components/CustomAlert";
 
 // Mock dependencies
@@ -74,7 +75,7 @@ jest.mock("expo-notifications", () => ({
 }));
 
 jest.mock("expo-application", () => ({
-  nativeApplicationVersion: "2.1.1",
+  nativeApplicationVersion: "2.2.1",
   getInstallReferrerAsync: jest
     .fn()
     .mockRejectedValue(
@@ -119,6 +120,7 @@ jest.mock("expo-linking", () => ({
 }));
 
 const mockWebViewPostMessage = jest.fn();
+let mockWebViewThrowError: Error | null = null;
 
 jest.mock("react-native-webview", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -126,6 +128,9 @@ jest.mock("react-native-webview", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const React = require("react");
   const MockWebView = React.forwardRef((props: any, ref: any) => {
+    if (mockWebViewThrowError) {
+      throw mockWebViewThrowError;
+    }
     React.useImperativeHandle(ref, () => ({
       postMessage: mockWebViewPostMessage,
       reload: jest.fn(),
@@ -145,31 +150,48 @@ jest.mock("../src/services/share/shareService", () => ({
   shareCompoundDetails: jest.fn().mockResolvedValue(true),
   sharePubChemLink: jest.fn().mockResolvedValue(true),
   shareNameAndFormula: jest.fn().mockResolvedValue(true),
-  copyToClipboard: jest.fn().mockResolvedValue(true),
   shareSnapshotImage: jest.fn().mockResolvedValue(true),
+}));
+
+const mockFetchAutocomplete = jest.fn().mockResolvedValue([]);
+const mockFetchCompoundByName = jest.fn();
+const mockFetchMoleculeStructure = jest.fn();
+const mockFetchMoleculeMetadata = jest.fn();
+
+jest.mock("../src/services/pubchem/api", () => ({
+  fetchAutocomplete: (...args: any[]) => mockFetchAutocomplete(...args),
+  fetchCompoundByName: (...args: any[]) => mockFetchCompoundByName(...args),
+  fetchMoleculeStructure: (...args: any[]) =>
+    mockFetchMoleculeStructure(...args),
+  fetchMoleculeMetadata: (...args: any[]) => mockFetchMoleculeMetadata(...args),
 }));
 
 const mockSearchMolecule = jest.fn();
 const mockSelectSuggestion = jest.fn();
-const mockHandleTextChange = jest.fn();
 const mockClearMolecule = jest.fn();
+const mockUpdateMoleculeData = jest.fn();
 let mockMoleculeData: any = null;
+let mockUseRealMoleculeSearch = false;
 
-jest.mock("../src/hooks/useMoleculeSearch", () => ({
-  useMoleculeSearch: () => ({
-    searchText: "water",
-    setSearchText: jest.fn(),
-    suggestions: [],
-    showSuggestions: false,
-    setShowSuggestions: jest.fn(),
-    isLoading: false,
-    moleculeData: mockMoleculeData,
-    handleTextChange: mockHandleTextChange,
-    searchMolecule: mockSearchMolecule,
-    selectSuggestion: mockSelectSuggestion,
-    clearMolecule: mockClearMolecule,
-  }),
-}));
+jest.mock("../src/hooks/useMoleculeSearch", () => {
+  const actual = jest.requireActual("../src/hooks/useMoleculeSearch");
+  return {
+    ...actual,
+    useMoleculeSearch: () => {
+      if (mockUseRealMoleculeSearch) {
+        return actual.useMoleculeSearch();
+      }
+      return {
+        isLoading: false,
+        moleculeData: mockMoleculeData,
+        searchMolecule: mockSearchMolecule,
+        selectSuggestion: mockSelectSuggestion,
+        clearMolecule: mockClearMolecule,
+        updateMoleculeData: mockUpdateMoleculeData,
+      };
+    },
+  };
+});
 
 describe("App Info Panel Dismissal", () => {
   beforeEach(() => {
@@ -1753,5 +1775,190 @@ describe("Batch 4 Overlay Transitions, Autocomplete Persistence & Display/Info M
       queryByLabelText("Toggle molecule information")?.props.accessibilityState
         .selected,
     ).toBe(false);
+  });
+});
+
+describe("App <-> useMoleculeSearch Real Integration & ErrorBoundary", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
+    mockUseRealMoleculeSearch = true;
+    mockWebViewThrowError = null;
+    clearMoleculeCache();
+    resetShowcaseScrollOffset();
+    resetCategoryTabsScrollOffset();
+    resetSavedFeaturedCategory();
+  });
+
+  afterEach(() => {
+    mockUseRealMoleculeSearch = false;
+    mockWebViewThrowError = null;
+    act(() => {
+      Alert.dismiss();
+    });
+  });
+
+  it("loads a bundled featured molecule with zero PubChem network calls and clears back to showcase", async () => {
+    const { getByTestId, getByText, queryByText, getByLabelText } = render(
+      <App />,
+    );
+
+    expect(getByText("Featured Molecules")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.press(getByTestId("featured-chip-caffeine"));
+    });
+
+    await waitFor(() => {
+      expect(getByTestId("molecule-webview")).toBeTruthy();
+      expect(getByLabelText("Toggle molecule information")).toBeTruthy();
+    });
+    expect(mockFetchCompoundByName).not.toHaveBeenCalled();
+
+    // Open info sheet to confirm real bundled metadata populated
+    await act(async () => {
+      fireEvent.press(getByLabelText("Toggle molecule information"));
+    });
+    expect(getByText("194.19 g/mol")).toBeTruthy();
+
+    // Clear back to showcase
+    await act(async () => {
+      fireEvent.press(getByTestId("clear-search-button"));
+    });
+    await waitFor(() => {
+      expect(getByText("Featured Molecules")).toBeTruthy();
+    });
+    expect(queryByText("194.19 g/mol")).toBeNull();
+  });
+
+  it("fetches from PubChem on search, hydrates metadata, and serves repeat search from RAM cache", async () => {
+    const mockSdf = "header\n".repeat(15) + "M  END\n$$$$\n";
+    mockFetchCompoundByName.mockResolvedValue({
+      PC_Compounds: [
+        {
+          id: { id: { cid: 241 } },
+          props: [
+            { urn: { label: "Molecular Formula" }, value: { sval: "C6H6" } },
+            { urn: { label: "Molecular Weight" }, value: { sval: "78.11" } },
+          ],
+        },
+      ],
+    });
+    mockFetchMoleculeStructure.mockResolvedValue({
+      sdfText3d: mockSdf,
+      sdfText2d: mockSdf,
+      cifText: "",
+      codId: null,
+      useCif: false,
+    });
+    mockFetchMoleculeMetadata.mockResolvedValue({
+      propsJson: null,
+      ghsJson: null,
+      synonymsJson: {
+        InformationList: { Information: [{ Synonym: ["benzene"] }] },
+      },
+      descJson: {
+        InformationList: {
+          Information: [{ Description: "An aromatic hydrocarbon." }],
+        },
+      },
+    });
+
+    const { getByPlaceholderText, getByTestId, getByText } = render(<App />);
+    const input = getByPlaceholderText("Search by name or formula");
+
+    await act(async () => {
+      fireEvent.changeText(input, "benzene");
+    });
+    await act(async () => {
+      fireEvent(input, "submitEditing");
+    });
+
+    await waitFor(() => {
+      expect(getByTestId("molecule-webview")).toBeTruthy();
+      expect(mockFetchCompoundByName).toHaveBeenCalledTimes(1);
+    });
+
+    // Clear back to showcase and search again (case-insensitive) -> hits RAM cache
+    await act(async () => {
+      fireEvent.press(getByTestId("clear-search-button"));
+    });
+    await waitFor(() => {
+      expect(getByText("Featured Molecules")).toBeTruthy();
+    });
+
+    const nextInput = getByPlaceholderText("Search by name or formula");
+    await act(async () => {
+      fireEvent.changeText(nextInput, "BENZENE");
+    });
+    await act(async () => {
+      fireEvent(nextInput, "submitEditing");
+    });
+
+    await waitFor(() => {
+      expect(getByTestId("molecule-webview")).toBeTruthy();
+    });
+    expect(mockFetchCompoundByName).toHaveBeenCalledTimes(1);
+  });
+
+  it("displays CustomAlert on PubChem Not Found error without leaving the showcase", async () => {
+    const consoleSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    mockFetchCompoundByName.mockResolvedValueOnce({ PC_Compounds: [] });
+
+    const { getByPlaceholderText, getByText, getByTestId } = render(<App />);
+    const input = getByPlaceholderText("Search by name or formula");
+
+    await act(async () => {
+      fireEvent.changeText(input, "NonExistentChemXYZ");
+    });
+    await act(async () => {
+      fireEvent(input, "submitEditing");
+    });
+
+    await waitFor(() => {
+      expect(getByTestId("custom-alert-card")).toBeTruthy();
+      expect(getByText("Not Found")).toBeTruthy();
+      expect(
+        getByText("Could not find a molecule with that name."),
+      ).toBeTruthy();
+    });
+
+    // Still safely on the showcase screen
+    expect(getByText("Featured Molecules")).toBeTruthy();
+    consoleSpy.mockRestore();
+  });
+
+  it("catches a child render error in ErrorBoundary and recovers on Try Again", async () => {
+    const consoleSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    mockWebViewThrowError = new Error("Simulated WebGL render crash");
+
+    const { getByTestId, queryByTestId, getByText } = render(<App />);
+
+    // Load a bundled molecule so MoleculeViewer mounts the WebView and throws
+    await act(async () => {
+      fireEvent.press(getByTestId("featured-chip-caffeine"));
+    });
+
+    await waitFor(() => {
+      expect(getByTestId("error-boundary-fallback")).toBeTruthy();
+      expect(getByText("Something went wrong")).toBeTruthy();
+    });
+
+    // Clear the injected failure and press Try Again
+    mockWebViewThrowError = null;
+    await act(async () => {
+      fireEvent.press(getByTestId("error-boundary-retry-button"));
+    });
+
+    await waitFor(() => {
+      expect(queryByTestId("error-boundary-fallback")).toBeNull();
+      expect(getByText("Featured Molecules")).toBeTruthy();
+    });
+
+    consoleSpy.mockRestore();
   });
 });

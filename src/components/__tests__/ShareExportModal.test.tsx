@@ -301,7 +301,8 @@ describe("ShareExportModal", () => {
     expect(mockTriggerSuccessHaptic).toHaveBeenCalled();
   });
 
-  it("queues and auto-shares snapshot when tapped while snapshot is pending", async () => {
+  it("shows Snapshot Unavailable alert without queuing or auto-sharing when snapshot is missing and no full capture handler is provided", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const onRefreshSnapshot = jest.fn();
     const { getByTestId, rerender } = render(
       <ShareExportModal
@@ -318,10 +319,16 @@ describe("ShareExportModal", () => {
       fireEvent.press(shareSnapshotBtn);
     });
 
-    expect(onRefreshSnapshot).toHaveBeenCalledTimes(1);
+    expect(onRefreshSnapshot).not.toHaveBeenCalled();
     expect(shareService.shareSnapshotImage).not.toHaveBeenCalled();
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Snapshot Unavailable",
+      expect.stringContaining("Could not capture"),
+      [{ text: "OK" }],
+      { type: "error" },
+    );
 
-    // Snapshot arrives
+    // Arriving snapshot later must NOT auto-trigger share
     await act(async () => {
       rerender(
         <ShareExportModal
@@ -332,10 +339,8 @@ describe("ShareExportModal", () => {
       );
     });
 
-    expect(shareService.shareSnapshotImage).toHaveBeenCalledWith(
-      "data:image/png;base64,arrived",
-      "Caffeine",
-    );
+    expect(shareService.shareSnapshotImage).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
   });
 
   it("shares compound details when details button is tapped", async () => {

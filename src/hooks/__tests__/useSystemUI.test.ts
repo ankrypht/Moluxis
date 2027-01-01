@@ -109,6 +109,51 @@ describe("useSystemUI", () => {
     expect(appStateSpy).not.toHaveBeenCalled();
   });
 
+  it("resets hidden state on inactive -> active transitions", () => {
+    renderHook(() => useSystemUI());
+    (NavigationBar.setHidden as jest.Mock).mockClear();
+
+    act(() => {
+      appStateListener?.("inactive");
+    });
+    expect(NavigationBar.setHidden).toHaveBeenCalledWith(false);
+
+    act(() => {
+      appStateListener?.("active");
+    });
+    expect(NavigationBar.setHidden).toHaveBeenCalledWith(true);
+    expect((NavigationBar.setHidden as jest.Mock).mock.calls).toEqual([
+      [false],
+      [true],
+    ]);
+  });
+
+  it("normalizes missing or non-positive keyboard endCoordinates", () => {
+    const { result } = renderHook(() => useSystemUI());
+
+    act(() => {
+      keyboardListeners.keyboardDidShow?.({
+        endCoordinates: { height: 0, screenY: -10 },
+      });
+    });
+
+    expect(result.current).toEqual({
+      isKeyboardVisible: true,
+      keyboardHeight: 0,
+      keyboardTopY: null,
+    });
+
+    act(() => {
+      keyboardListeners.keyboardDidShow?.({});
+    });
+
+    expect(result.current).toEqual({
+      isKeyboardVisible: true,
+      keyboardHeight: 0,
+      keyboardTopY: null,
+    });
+  });
+
   it("tracks keyboard visibility, height, and screenY and cleans up listeners", () => {
     const { result, unmount } = renderHook(() => useSystemUI());
 
