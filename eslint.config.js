@@ -6,7 +6,11 @@ module.exports = defineConfig([
   expoConfig,
   eslintPluginPrettierRecommended,
   {
-    files: ["**/__tests__/**/*.{js,ts,tsx}", "jest.setup.js"],
+    files: [
+      "**/__tests__/**/*.{js,ts,tsx}",
+      "jest.setup.js",
+      "metro.config.js",
+    ],
     languageOptions: {
       globals: {
         ...require("globals").jest,

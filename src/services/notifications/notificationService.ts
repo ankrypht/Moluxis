@@ -2,7 +2,7 @@ import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
-import { getSpotlightMolecule } from "../../constants/spotlightMolecules";
+import { ensureNotificationHandler } from "./notificationHandler";
 import { COLORS } from "../../constants/colors";
 import { SavedCompoundItem } from "../../types";
 import { formatSubscriptFormula } from "../../utils/formula";
@@ -27,14 +27,14 @@ const FOURTEEN_DAYS_IN_SECONDS = 14 * 24 * 60 * 60;
 /**
  * Configure foreground notification behavior once at module load.
  */
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+ensureNotificationHandler();
+
+function loadSpotlightMolecule(index?: number) {
+  const { getSpotlightMolecule } =
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("../../constants/spotlightMolecules") as typeof import("../../constants/spotlightMolecules");
+  return getSpotlightMolecule(index);
+}
 
 /**
  * Configure Android notification channels (required on Android 8.0+ / API 26+).
@@ -129,7 +129,7 @@ export async function scheduleWeeklyMoleculeSpotlight(
       SCHEDULED_NOTIFICATION_IDS.WEEKLY_SPOTLIGHT,
     ).catch(() => {});
 
-    const molecule = getSpotlightMolecule(moleculeIndex);
+    const molecule = loadSpotlightMolecule(moleculeIndex);
     if (!molecule) return null;
 
     const formattedFormula =
@@ -232,7 +232,7 @@ export async function triggerTestSpotlightNotification(
   delaySeconds = 0,
   moleculeIndex?: number,
 ): Promise<string | null> {
-  const molecule = getSpotlightMolecule(moleculeIndex);
+  const molecule = loadSpotlightMolecule(moleculeIndex);
   if (!molecule) return null;
 
   const formattedFormula =

@@ -210,4 +210,15 @@ describe("notificationService", () => {
       }),
     );
   });
+
+  it("does not eagerly load spotlightMolecules when notificationService is imported", () => {
+    const spotlightPath =
+      require.resolve("../../../constants/spotlightMolecules");
+    jest.isolateModules(() => {
+      delete require.cache[spotlightPath];
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require("../notificationService");
+      expect(require.cache[spotlightPath]).toBeUndefined();
+    });
+  });
 });
