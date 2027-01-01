@@ -1,15 +1,16 @@
-import React from "react";
+import React, { useEffect, RefObject } from "react";
 import { EdgeInsets } from "react-native-safe-area-context";
 import { MoleculeInfo, SavedCompoundItem } from "../types";
 import { AppReleaseInfo } from "../constants/distributions";
 import { ReleaseHighlight } from "../services/updates/updateNoticeService";
 import { IS_DEV_TEST_ENABLED } from "../hooks/useNotificationsAndUpdates";
+import { useSnapshotCapture } from "../hooks/useSnapshotCapture";
+import type { MoleculeViewerRef } from "./MoleculeViewer";
 import { HistoryBookmarksModal } from "./HistoryBookmarksModal";
 import { ShareExportModal } from "./ShareExportModal";
 import { AboutModal } from "./AboutModal";
 import { UpdateAvailableModal } from "./UpdateAvailableModal";
 import { WhatsNewModal } from "./WhatsNewModal";
-import { DevTestModal } from "./DevTestModal";
 import { CustomAlertModal } from "./CustomAlert";
 
 import { HistoryBookmarksModalStyles } from "./HistoryBookmarksModal.styles";
@@ -17,7 +18,7 @@ import { ShareExportModalStyles } from "./ShareExportModal.styles";
 import { AboutModalStyles } from "./AboutModal.styles";
 import { UpdateAvailableModalStyles } from "./UpdateAvailableModal.styles";
 import { WhatsNewModalStyles } from "./WhatsNewModal.styles";
-import { DevTestModalStyles } from "./DevTestModal.styles";
+import type { DevTestModalStyles } from "./DevTestModal.styles";
 import { CustomAlertStyles } from "./CustomAlert.styles";
 
 export type AppModalsStyles = HistoryBookmarksModalStyles &
@@ -52,11 +53,9 @@ export interface AppModalsProps {
   showShareModal: boolean;
   onCloseShareModal: () => void;
   moleculeData: MoleculeInfo | null;
-  snapshotUri: string | null;
-  isCapturingSnapshot: boolean;
-  onRefreshSnapshot: () => void;
-  onCaptureFullSnapshot?: () => Promise<string | null>;
-  onResetSnapshot?: () => void;
+  moleculeViewerRef: RefObject<MoleculeViewerRef | null>;
+  currentMoleculeKey: string | null;
+  snapshotCapturedRef: RefObject<((dataUri: string | null) => void) | null>;
 
   // About
   showAboutModal: boolean;
@@ -81,6 +80,74 @@ export interface AppModalsProps {
   refreshVersionNotice: () => Promise<{ shouldShowModal: boolean }>;
 }
 
+interface ShareExportModalHostProps {
+  visible: boolean;
+  onClose: () => void;
+  moleculeData: MoleculeInfo | null;
+  moleculeViewerRef: RefObject<MoleculeViewerRef | null>;
+  currentMoleculeKey: string | null;
+  snapshotCapturedRef: RefObject<((dataUri: string | null) => void) | null>;
+  styles?: ShareExportModalStyles;
+  isLandscape: boolean;
+  height: number;
+}
+
+const ShareExportModalHost: React.FC<ShareExportModalHostProps> = ({
+  visible,
+  onClose,
+  moleculeData,
+  moleculeViewerRef,
+  currentMoleculeKey,
+  snapshotCapturedRef,
+  styles,
+  isLandscape,
+  height,
+}) => {
+  const {
+    snapshotUri,
+    isCapturingSnapshot,
+    handleCaptureSnapshot,
+    handleCaptureFullSnapshot,
+    handleSnapshotCaptured,
+    resetSnapshot,
+  } = useSnapshotCapture(moleculeViewerRef, currentMoleculeKey);
+
+  useEffect(() => {
+    snapshotCapturedRef.current = handleSnapshotCaptured;
+    return () => {
+      if (snapshotCapturedRef.current === handleSnapshotCaptured) {
+        snapshotCapturedRef.current = null;
+      }
+    };
+  }, [snapshotCapturedRef, handleSnapshotCaptured]);
+
+  return (
+    <ShareExportModal
+      visible={visible}
+      onClose={onClose}
+      moleculeData={moleculeData}
+      snapshotUri={snapshotUri}
+      isCapturingSnapshot={isCapturingSnapshot}
+      onRefreshSnapshot={handleCaptureSnapshot}
+      onCaptureFullSnapshot={handleCaptureFullSnapshot}
+      onResetSnapshot={resetSnapshot}
+      styles={styles}
+      isLandscape={isLandscape}
+      height={height}
+    />
+  );
+};
+
+function renderDevTestModal(
+  props: React.ComponentProps<typeof import("./DevTestModal").DevTestModal>,
+) {
+  if (!IS_DEV_TEST_ENABLED) return null;
+  const { DevTestModal } =
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require("./DevTestModal") as typeof import("./DevTestModal");
+  return <DevTestModal {...props} />;
+}
+
 export const AppModals: React.FC<AppModalsProps> = React.memo(
   function AppModals({
     styles,
@@ -102,11 +169,9 @@ export const AppModals: React.FC<AppModalsProps> = React.memo(
     showShareModal,
     onCloseShareModal,
     moleculeData,
-    snapshotUri,
-    isCapturingSnapshot,
-    onRefreshSnapshot,
-    onCaptureFullSnapshot,
-    onResetSnapshot,
+    moleculeViewerRef,
+    currentMoleculeKey,
+    snapshotCapturedRef,
     showAboutModal,
     onCloseAboutModal,
     onOpenWhatsNew,
@@ -149,15 +214,13 @@ export const AppModals: React.FC<AppModalsProps> = React.memo(
 
         {/* SHARE & EXPORT MODAL */}
         {showShareModal && (
-          <ShareExportModal
+          <ShareExportModalHost
             visible={showShareModal}
             onClose={onCloseShareModal}
             moleculeData={moleculeData}
-            snapshotUri={snapshotUri}
-            isCapturingSnapshot={isCapturingSnapshot}
-            onRefreshSnapshot={onRefreshSnapshot}
-            onCaptureFullSnapshot={onCaptureFullSnapshot}
-            onResetSnapshot={onResetSnapshot}
+            moleculeViewerRef={moleculeViewerRef}
+            currentMoleculeKey={currentMoleculeKey}
+            snapshotCapturedRef={snapshotCapturedRef}
             styles={styles ? (styles as any) : undefined}
             isLandscape={isLandscape}
             height={height}
@@ -198,18 +261,18 @@ export const AppModals: React.FC<AppModalsProps> = React.memo(
         )}
 
         {/* DEV-ONLY NOTIFICATIONS & UPDATES TEST LAB */}
-        {IS_DEV_TEST_ENABLED && showDevTestModal && (
-          <DevTestModal
-            visible={showDevTestModal}
-            onClose={onCloseDevTestModal}
-            styles={styles ? (styles as any) : undefined}
-            bookmarks={bookmarks}
-            onPreviewUpdateModal={openPreviewUpdateModal}
-            onPreviewWhatsNewModal={openPreviewWhatsNewModal}
-            onRunLiveUpdateCheck={runLiveUpdateCheck}
-            onRefreshVersionNotice={refreshVersionNotice}
-          />
-        )}
+        {IS_DEV_TEST_ENABLED &&
+          showDevTestModal &&
+          renderDevTestModal({
+            visible: showDevTestModal,
+            onClose: onCloseDevTestModal,
+            styles: styles ? (styles as any) : undefined,
+            bookmarks,
+            onPreviewUpdateModal: openPreviewUpdateModal,
+            onPreviewWhatsNewModal: openPreviewWhatsNewModal,
+            onRunLiveUpdateCheck: runLiveUpdateCheck,
+            onRefreshVersionNotice: refreshVersionNotice,
+          })}
 
         {/* THEMED CUSTOM ALERT POPUP */}
         <CustomAlertModal

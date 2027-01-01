@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { Animated, useAnimatedValue, useWindowDimensions } from "react-native";
+import { Animated, useAnimatedValue } from "react-native";
+import { useScaleMetrics } from "../utils/scaling";
 
 export interface BottomSheetAnimationOptions {
   visible: boolean;
@@ -18,7 +19,7 @@ export function useBottomSheetAnimation({
   isLandscape = false,
   heightRatio = 0.75,
 }: BottomSheetAnimationOptions) {
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = useScaleMetrics();
   const sheetHeight = isLandscape ? height : Math.round(height * heightRatio);
   const slideDistance = isLandscape ? windowWidth : sheetHeight;
 

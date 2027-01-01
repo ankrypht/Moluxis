@@ -21,7 +21,7 @@ import {
   triggerImpactLight,
   triggerWarningHaptic,
 } from "../utils/haptics";
-import { useScaleMetrics } from "../utils/scaling";
+import { ScaleMetrics, WithScaleMetrics } from "../utils/scaling";
 
 export interface MeasurementPanelProps {
   mode?: MeasurementMode;
@@ -47,342 +47,353 @@ const MODES: {
   { id: "dihedral", label: "Dihedral", count: 4, icon: "cube-outline" },
 ];
 
-export const MeasurementPanel: React.FC<MeasurementPanelProps> = React.memo(
-  (props) => {
-    const contextDetails = useMeasurementDetails();
-    const mode = props.mode ?? contextDetails.mode;
-    const pickedAtoms = props.pickedAtoms ?? contextDetails.pickedAtoms;
-    const measurementData =
-      props.measurementData !== undefined
-        ? props.measurementData
-        : contextDetails.measurementData;
-    const onSelectMode = props.onSelectMode ?? contextDetails.onSelectMode;
-    const onRemoveAtom = props.onRemoveAtom ?? contextDetails.onRemoveAtom;
-    const onClear = props.onClear ?? contextDetails.onClear;
-    const onClose = props.onClose ?? contextDetails.onClose;
-    const onPanelLayout = props.onPanelLayout ?? contextDetails.onPanelLayout;
-    const metrics = useScaleMetrics();
-    const ownStyles = useMemo(
-      () => getMeasurementPanelStyles(metrics),
-      [metrics],
-    );
-    const styles = props.styles ?? ownStyles;
-    const isLandscape = props.isLandscape ?? false;
-    const requiredCount = getRequiredAtomCount(mode);
-    const isComplete = pickedAtoms.length >= requiredCount && !!measurementData;
+const MeasurementPanelInner: React.FC<
+  MeasurementPanelProps & { metrics?: ScaleMetrics }
+> = (props) => {
+  const contextDetails = useMeasurementDetails();
+  const mode = props.mode ?? contextDetails.mode;
+  const pickedAtoms = props.pickedAtoms ?? contextDetails.pickedAtoms;
+  const measurementData =
+    props.measurementData !== undefined
+      ? props.measurementData
+      : contextDetails.measurementData;
+  const onSelectMode = props.onSelectMode ?? contextDetails.onSelectMode;
+  const onRemoveAtom = props.onRemoveAtom ?? contextDetails.onRemoveAtom;
+  const onClear = props.onClear ?? contextDetails.onClear;
+  const onClose = props.onClose ?? contextDetails.onClose;
+  const onPanelLayout = props.onPanelLayout ?? contextDetails.onPanelLayout;
+  const ownStyles = useMemo(
+    () => (props.styles ? null : getMeasurementPanelStyles(props.metrics!)),
+    [props.styles, props.metrics],
+  );
+  const styles = props.styles ?? ownStyles!;
+  const isLandscape = props.isLandscape ?? false;
+  const requiredCount = getRequiredAtomCount(mode);
+  const isComplete = pickedAtoms.length >= requiredCount && !!measurementData;
 
-    const getStatusText = () => {
-      const remaining = requiredCount - pickedAtoms.length;
-      if (remaining <= 0) {
-        return "Measurement complete. Tap atoms to adjust.";
+  const getStatusText = () => {
+    const remaining = requiredCount - pickedAtoms.length;
+    if (remaining <= 0) {
+      return "Measurement complete. Tap atoms to adjust.";
+    }
+    if (pickedAtoms.length === 0) {
+      switch (mode) {
+        case "distance":
+          return "Tap 2 atoms to measure bond distance";
+        case "angle":
+          return "Tap 3 atoms (second atom is the vertex)";
+        case "dihedral":
+          return "Tap 4 atoms to measure torsion angle";
       }
-      if (pickedAtoms.length === 0) {
-        switch (mode) {
-          case "distance":
-            return "Tap 2 atoms to measure bond distance";
-          case "angle":
-            return "Tap 3 atoms (second atom is the vertex)";
-          case "dihedral":
-            return "Tap 4 atoms to measure torsion angle";
-        }
-      }
-      return `Select ${remaining} more atom${remaining > 1 ? "s" : ""} on the model...`;
-    };
+    }
+    return `Select ${remaining} more atom${remaining > 1 ? "s" : ""} on the model...`;
+  };
 
-    const closeButton = (
-      <TouchableOpacity
-        style={styles.measurementCloseButton}
-        onPress={() => {
-          triggerImpactLight();
-          onClose();
-        }}
-        activeOpacity={0.7}
-        accessibilityRole="button"
-        accessibilityLabel="Close measurement tool"
-      >
-        <Ionicons
-          name="close"
-          size={18}
-          color={COLORS.danger}
-          allowFontScaling={false}
-        />
-      </TouchableOpacity>
-    );
+  const closeButton = (
+    <TouchableOpacity
+      style={styles.measurementCloseButton}
+      onPress={() => {
+        triggerImpactLight();
+        onClose();
+      }}
+      activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel="Close measurement tool"
+    >
+      <Ionicons
+        name="close"
+        size={18}
+        color={COLORS.danger}
+        allowFontScaling={false}
+      />
+    </TouchableOpacity>
+  );
 
-    const modeTabs = (
-      <View style={styles.measurementModeTabs}>
-        {MODES.map((item) => {
-          const isActive = mode === item.id;
-          return (
-            <TouchableOpacity
-              key={item.id}
+  const modeTabs = (
+    <View style={styles.measurementModeTabs}>
+      {MODES.map((item) => {
+        const isActive = mode === item.id;
+        return (
+          <TouchableOpacity
+            key={item.id}
+            style={[
+              styles.measurementModeTab,
+              isActive && styles.measurementModeTabActive,
+            ]}
+            onPress={() => {
+              triggerSelectionHaptic();
+              onSelectMode(item.id);
+            }}
+            activeOpacity={0.7}
+            accessibilityRole="tab"
+            accessibilityLabel={`${item.label} mode (${item.count} atoms)`}
+            accessibilityState={{ selected: isActive }}
+          >
+            <Ionicons
+              name={item.icon}
+              size={isLandscape ? 13 : 14}
+              color={isActive ? COLORS.primary : COLORS.textMuted}
+              allowFontScaling={false}
+            />
+            <Text
+              allowFontScaling={false}
+              numberOfLines={1}
               style={[
-                styles.measurementModeTab,
-                isActive && styles.measurementModeTabActive,
+                styles.measurementModeTabText,
+                isActive && styles.measurementModeTabTextActive,
               ]}
-              onPress={() => {
-                triggerSelectionHaptic();
-                onSelectMode(item.id);
-              }}
-              activeOpacity={0.7}
-              accessibilityRole="tab"
-              accessibilityLabel={`${item.label} mode (${item.count} atoms)`}
-              accessibilityState={{ selected: isActive }}
             >
+              {isLandscape ? item.label : `${item.label} (${item.count})`}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+
+  const topContent = (
+    <>
+      {/* HEADER: Mode Selector & Close */}
+      {isLandscape ? (
+        <>
+          <View style={styles.measurementLandscapeHeader}>
+            <View style={styles.measurementLandscapeTitleRow}>
               <Ionicons
-                name={item.icon}
-                size={isLandscape ? 13 : 14}
-                color={isActive ? COLORS.primary : COLORS.textMuted}
+                name="resize"
+                size={16}
+                color={COLORS.primary}
                 allowFontScaling={false}
               />
               <Text
                 allowFontScaling={false}
-                numberOfLines={1}
-                style={[
-                  styles.measurementModeTabText,
-                  isActive && styles.measurementModeTabTextActive,
-                ]}
+                style={styles.measurementLandscapeTitle}
               >
-                {isLandscape ? item.label : `${item.label} (${item.count})`}
+                Measure
               </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    );
-
-    const topContent = (
-      <>
-        {/* HEADER: Mode Selector & Close */}
-        {isLandscape ? (
-          <>
-            <View style={styles.measurementLandscapeHeader}>
-              <View style={styles.measurementLandscapeTitleRow}>
-                <Ionicons
-                  name="resize"
-                  size={16}
-                  color={COLORS.primary}
-                  allowFontScaling={false}
-                />
-                <Text
-                  allowFontScaling={false}
-                  style={styles.measurementLandscapeTitle}
-                >
-                  Measure
-                </Text>
-              </View>
-              {closeButton}
             </View>
-            {modeTabs}
-          </>
-        ) : (
-          <View style={styles.measurementHeader}>
-            {modeTabs}
             {closeButton}
           </View>
-        )}
+          {modeTabs}
+        </>
+      ) : (
+        <View style={styles.measurementHeader}>
+          {modeTabs}
+          {closeButton}
+        </View>
+      )}
 
-        {/* STATUS PROMPT */}
-        <Text allowFontScaling={false} style={styles.measurementStatusPrompt}>
-          {getStatusText()}
-        </Text>
+      {/* STATUS PROMPT */}
+      <Text allowFontScaling={false} style={styles.measurementStatusPrompt}>
+        {getStatusText()}
+      </Text>
 
-        {/* ATOM SELECTION SLOTS */}
-        <View style={styles.measurementAtomSlotsRow}>
-          {Array.from({ length: requiredCount }).map((_, index) => {
-            const atom = pickedAtoms[index];
-            if (atom) {
-              const meshColor =
-                ATOM_MESH_COLORS[index % ATOM_MESH_COLORS.length];
-              return (
-                <TouchableOpacity
-                  key={`atom-${index}-${atom.index ?? index}-${atom.serial ?? index}`}
-                  style={[
-                    styles.measurementAtomPill,
-                    {
-                      borderColor: addOpacity(meshColor, 0.75),
-                      backgroundColor: addOpacity(meshColor, 0.14),
-                    },
-                  ]}
-                  onPress={() => {
-                    triggerImpactLight();
-                    onRemoveAtom(index);
-                  }}
-                  activeOpacity={0.7}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove atom ${index + 1}: ${atom.elem} ${atom.serial}`}
-                >
-                  <View
-                    style={[
-                      styles.measurementAtomIndexBadge,
-                      { backgroundColor: meshColor },
-                    ]}
-                  >
-                    <Text
-                      allowFontScaling={false}
-                      style={[
-                        styles.measurementAtomIndexText,
-                        { color: COLORS.background },
-                      ]}
-                    >
-                      {index + 1}
-                    </Text>
-                  </View>
-                  <Text
-                    allowFontScaling={false}
-                    style={styles.measurementAtomElemText}
-                  >
-                    {atom.elem}
-                  </Text>
-                  <Ionicons
-                    name="close-circle"
-                    size={15}
-                    color={COLORS.danger}
-                    style={styles.measurementAtomRemoveIcon}
-                    allowFontScaling={false}
-                  />
-                </TouchableOpacity>
-              );
-            }
-
+      {/* ATOM SELECTION SLOTS */}
+      <View style={styles.measurementAtomSlotsRow}>
+        {Array.from({ length: requiredCount }).map((_, index) => {
+          const atom = pickedAtoms[index];
+          if (atom) {
+            const meshColor = ATOM_MESH_COLORS[index % ATOM_MESH_COLORS.length];
             return (
-              <View
-                key={`empty-slot-${index}`}
+              <TouchableOpacity
+                key={`atom-${index}-${atom.index ?? index}-${atom.serial ?? index}`}
                 style={[
                   styles.measurementAtomPill,
-                  styles.measurementAtomPillEmpty,
+                  {
+                    borderColor: addOpacity(meshColor, 0.75),
+                    backgroundColor: addOpacity(meshColor, 0.14),
+                  },
                 ]}
+                onPress={() => {
+                  triggerImpactLight();
+                  onRemoveAtom(index);
+                }}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove atom ${index + 1}: ${atom.elem} ${atom.serial}`}
               >
-                <View style={styles.measurementAtomIndexBadge}>
+                <View
+                  style={[
+                    styles.measurementAtomIndexBadge,
+                    { backgroundColor: meshColor },
+                  ]}
+                >
                   <Text
                     allowFontScaling={false}
-                    style={styles.measurementAtomIndexText}
+                    style={[
+                      styles.measurementAtomIndexText,
+                      { color: COLORS.background },
+                    ]}
                   >
                     {index + 1}
                   </Text>
                 </View>
                 <Text
                   allowFontScaling={false}
-                  style={styles.measurementEmptySlotText}
+                  style={styles.measurementAtomElemText}
                 >
-                  {index === 1 && mode === "angle" ? "Vertex" : "Atom"}
+                  {atom.elem}
                 </Text>
-              </View>
-            );
-          })}
-        </View>
-
-        {/* LIVE CALCULATION RESULT */}
-        {isComplete && (
-          <View
-            style={styles.measurementResultCard}
-            accessibilityLabel={`Result: ${measurementData.designation} equals ${measurementData.displayValue}`}
-          >
-            <View style={styles.measurementResultLeft}>
-              <Text
-                allowFontScaling={false}
-                style={styles.measurementResultDesignation}
-              >
-                {measurementData.designation}
-              </Text>
-              <Text
-                allowFontScaling={false}
-                style={styles.measurementResultValue}
-              >
-                {measurementData.displayValue}
-              </Text>
-            </View>
-            <View style={styles.measurementResultBadge}>
-              <Text
-                allowFontScaling={false}
-                style={styles.measurementResultBadgeText}
-              >
-                {mode === "distance"
-                  ? "Distance"
-                  : mode === "angle"
-                    ? "Angle"
-                    : "Dihedral"}
-              </Text>
-            </View>
-          </View>
-        )}
-      </>
-    );
-
-    return (
-      <View
-        style={styles.measurementPanelWrapper}
-        pointerEvents="box-none"
-        onLayout={(e: LayoutChangeEvent) => {
-          const { width, height } = e.nativeEvent.layout;
-          onPanelLayout?.({ width, height });
-        }}
-      >
-        <View
-          style={styles.measurementPanelContainer}
-          accessibilityLabel="Measurement panel"
-        >
-          {isLandscape ? (
-            <ScrollView
-              style={styles.measurementTopScroll}
-              contentContainerStyle={styles.measurementTopSection}
-              showsVerticalScrollIndicator={false}
-              bounces={false}
-            >
-              {topContent}
-            </ScrollView>
-          ) : (
-            <View style={styles.measurementTopSection}>{topContent}</View>
-          )}
-
-          {/* FOOTER ACTIONS */}
-          <View style={styles.measurementFooterActions}>
-            {pickedAtoms.length > 0 && (
-              <TouchableOpacity
-                style={styles.measurementClearButton}
-                onPress={() => {
-                  triggerWarningHaptic();
-                  onClear();
-                }}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel="Clear measurement selection"
-              >
                 <Ionicons
-                  name="trash-outline"
+                  name="close-circle"
                   size={15}
                   color={COLORS.danger}
+                  style={styles.measurementAtomRemoveIcon}
                   allowFontScaling={false}
                 />
+              </TouchableOpacity>
+            );
+          }
+
+          return (
+            <View
+              key={`empty-slot-${index}`}
+              style={[
+                styles.measurementAtomPill,
+                styles.measurementAtomPillEmpty,
+              ]}
+            >
+              <View style={styles.measurementAtomIndexBadge}>
                 <Text
                   allowFontScaling={false}
-                  style={styles.measurementClearButtonText}
+                  style={styles.measurementAtomIndexText}
                 >
-                  Clear
+                  {index + 1}
                 </Text>
-              </TouchableOpacity>
-            )}
+              </View>
+              <Text
+                allowFontScaling={false}
+                style={styles.measurementEmptySlotText}
+              >
+                {index === 1 && mode === "angle" ? "Vertex" : "Atom"}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
 
+      {/* LIVE CALCULATION RESULT */}
+      {isComplete && (
+        <View
+          style={styles.measurementResultCard}
+          accessibilityLabel={`Result: ${measurementData.designation} equals ${measurementData.displayValue}`}
+        >
+          <View style={styles.measurementResultLeft}>
+            <Text
+              allowFontScaling={false}
+              style={styles.measurementResultDesignation}
+            >
+              {measurementData.designation}
+            </Text>
+            <Text
+              allowFontScaling={false}
+              style={styles.measurementResultValue}
+            >
+              {measurementData.displayValue}
+            </Text>
+          </View>
+          <View style={styles.measurementResultBadge}>
+            <Text
+              allowFontScaling={false}
+              style={styles.measurementResultBadgeText}
+            >
+              {mode === "distance"
+                ? "Distance"
+                : mode === "angle"
+                  ? "Angle"
+                  : "Dihedral"}
+            </Text>
+          </View>
+        </View>
+      )}
+    </>
+  );
+
+  return (
+    <View
+      style={styles.measurementPanelWrapper}
+      pointerEvents="box-none"
+      onLayout={(e: LayoutChangeEvent) => {
+        const { width, height } = e.nativeEvent.layout;
+        onPanelLayout?.({ width, height });
+      }}
+    >
+      <View
+        style={styles.measurementPanelContainer}
+        accessibilityLabel="Measurement panel"
+      >
+        {isLandscape ? (
+          <ScrollView
+            style={styles.measurementTopScroll}
+            contentContainerStyle={styles.measurementTopSection}
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+          >
+            {topContent}
+          </ScrollView>
+        ) : (
+          <View style={styles.measurementTopSection}>{topContent}</View>
+        )}
+
+        {/* FOOTER ACTIONS */}
+        <View style={styles.measurementFooterActions}>
+          {pickedAtoms.length > 0 && (
             <TouchableOpacity
-              style={styles.measurementDoneButton}
+              style={styles.measurementClearButton}
               onPress={() => {
-                triggerImpactLight();
-                onClose();
+                triggerWarningHaptic();
+                onClear();
               }}
               activeOpacity={0.7}
               accessibilityRole="button"
-              accessibilityLabel="Done measuring"
+              accessibilityLabel="Clear measurement selection"
             >
+              <Ionicons
+                name="trash-outline"
+                size={15}
+                color={COLORS.danger}
+                allowFontScaling={false}
+              />
               <Text
                 allowFontScaling={false}
-                style={styles.measurementDoneButtonText}
+                style={styles.measurementClearButtonText}
               >
-                Done
+                Clear
               </Text>
             </TouchableOpacity>
-          </View>
+          )}
+
+          <TouchableOpacity
+            style={styles.measurementDoneButton}
+            onPress={() => {
+              triggerImpactLight();
+              onClose();
+            }}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Done measuring"
+          >
+            <Text
+              allowFontScaling={false}
+              style={styles.measurementDoneButtonText}
+            >
+              Done
+            </Text>
+          </TouchableOpacity>
         </View>
       </View>
+    </View>
+  );
+};
+
+export const MeasurementPanel: React.FC<MeasurementPanelProps> = React.memo(
+  (props) => {
+    if (props.styles) {
+      return <MeasurementPanelInner {...props} />;
+    }
+    return (
+      <WithScaleMetrics>
+        {(metrics) => <MeasurementPanelInner {...props} metrics={metrics} />}
+      </WithScaleMetrics>
     );
   },
 );

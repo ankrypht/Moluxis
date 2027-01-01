@@ -4,11 +4,10 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  useWindowDimensions,
   LayoutAnimation,
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { scaleSize } from "../utils/scaling";
+import { scaleSize, useScaleMetrics } from "../utils/scaling";
 import { COLORS, addOpacity } from "../constants/colors";
 import { triggerSelectionHaptic } from "../utils/haptics";
 
@@ -25,7 +24,7 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = React.memo(
   ({ title, icon, children, defaultExpanded = false, iconColor, iconBg }) => {
     const [expanded, setExpanded] = useState(defaultExpanded);
 
-    const { width, height } = useWindowDimensions();
+    const { width, height } = useScaleMetrics();
 
     const activeColor = iconColor || COLORS.primary;
     const activeBg = iconBg || addOpacity(activeColor, 0.15);

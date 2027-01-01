@@ -59,7 +59,8 @@ export const MoleculeInfoSheet: React.FC<MoleculeInfoSheetProps> = React.memo(
     );
     const styles = passedStyles ?? ownStyles;
     const sheetHeight = isLandscape ? width * 0.45 : height * 0.7;
-    const slideAnim = useAnimatedValue(showInfo ? 0 : sheetHeight);
+    // Start off-screen so lazy-mounting on first open still animates smoothly in
+    const slideAnim = useAnimatedValue(sheetHeight);
 
     const contentContainerStyle = useMemo(
       () => ({

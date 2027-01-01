@@ -1,12 +1,6 @@
 import React, { useMemo } from "react";
-import {
-  Text,
-  StyleSheet,
-  useWindowDimensions,
-  StyleProp,
-  TextStyle,
-} from "react-native";
-import { scaleSize } from "../utils/scaling";
+import { Text, StyleSheet, StyleProp, TextStyle } from "react-native";
+import { scaleSize, useScaleMetrics } from "../utils/scaling";
 import { COLORS } from "../constants/colors";
 import { formatSubscriptFormula } from "../utils/formula";
 
@@ -18,7 +12,7 @@ export interface ChemicalFormulaProps {
 
 export const ChemicalFormula: React.FC<ChemicalFormulaProps> = React.memo(
   ({ formula, style, testID }) => {
-    const { width, height } = useWindowDimensions();
+    const { width, height } = useScaleMetrics();
 
     const formattedFormula = useMemo(() => {
       return formatSubscriptFormula(formula);

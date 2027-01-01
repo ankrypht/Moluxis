@@ -1,5 +1,10 @@
-import { useMemo } from "react";
-import { PixelRatio, useWindowDimensions } from "react-native";
+import React, {
+  createContext,
+  createElement,
+  useContext,
+  useMemo,
+} from "react";
+import { Dimensions, PixelRatio, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 // Reference dimensions from Samsung S24
@@ -66,12 +71,68 @@ export const getScaleMetrics = (
   };
 };
 
-export const useScaleMetrics = (overrideInsets?: Insets): ScaleMetrics => {
+const DEFAULT_INSETS: Insets = { top: 0, bottom: 0, left: 0, right: 0 };
+
+const ScaleMetricsContext = createContext<ScaleMetrics | null>(null);
+
+export const ScaleMetricsProvider = ({
+  children,
+}: {
+  children: React.ReactNode;
+}) => {
   const { width, height } = useWindowDimensions();
-  const contextInsets = useSafeAreaInsets();
-  const insets = overrideInsets ?? contextInsets;
-  return useMemo(
-    () => getScaleMetrics(width, height, insets),
-    [width, height, insets],
+  const { top, bottom, left, right } = useSafeAreaInsets();
+
+  const metrics = useMemo(
+    () => getScaleMetrics(width, height, { top, bottom, left, right }),
+    [width, height, top, bottom, left, right],
+  );
+
+  return createElement(
+    ScaleMetricsContext.Provider,
+    { value: metrics },
+    children,
   );
 };
+
+export const useScaleMetrics = (overrideInsets?: Insets): ScaleMetrics => {
+  const contextMetrics = useContext(ScaleMetricsContext);
+  const hasOverride = overrideInsets !== undefined;
+  const overrideTop = overrideInsets?.top;
+  const overrideBottom = overrideInsets?.bottom;
+  const overrideLeft = overrideInsets?.left;
+  const overrideRight = overrideInsets?.right;
+
+  return useMemo(() => {
+    const base =
+      contextMetrics ??
+      (() => {
+        const { width, height } = Dimensions.get("window");
+        return getScaleMetrics(width, height, DEFAULT_INSETS);
+      })();
+
+    if (!hasOverride) {
+      return base;
+    }
+
+    return getScaleMetrics(base.width, base.height, {
+      top: overrideTop ?? 0,
+      bottom: overrideBottom ?? 0,
+      left: overrideLeft ?? 0,
+      right: overrideRight ?? 0,
+    });
+  }, [
+    contextMetrics,
+    hasOverride,
+    overrideTop,
+    overrideBottom,
+    overrideLeft,
+    overrideRight,
+  ]);
+};
+
+export const WithScaleMetrics = ({
+  children,
+}: {
+  children: (metrics: ScaleMetrics) => React.ReactElement | null;
+}) => children(useScaleMetrics());

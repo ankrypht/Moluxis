@@ -12,10 +12,9 @@ import {
   Pressable,
   Animated,
   Keyboard,
-  useWindowDimensions,
   StyleSheet,
 } from "react-native";
-import { Insets, getScaleMetrics } from "../utils/scaling";
+import { Insets, useScaleMetrics } from "../utils/scaling";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { COLORS, addOpacity } from "../constants/colors";
 import { triggerSelectionHaptic, triggerWarningHaptic } from "../utils/haptics";
@@ -165,8 +164,7 @@ export interface CustomAlertModalProps {
 
 export const CustomAlertModal: React.FC<CustomAlertModalProps> = React.memo(
   ({ styles: passedStyles, insets: passedInsets }) => {
-    const { width, height } = useWindowDimensions();
-    const insets = passedInsets || DEFAULT_INSETS;
+    const metrics = useScaleMetrics(passedInsets || DEFAULT_INSETS);
     const [alertData, setAlertData] = useState<CustomAlertPayload | null>(null);
     const currentAlertIdRef = useRef<string | null>(null);
     const activeAlertRef = useRef<CustomAlertPayload | null>(null);
@@ -174,11 +172,6 @@ export const CustomAlertModal: React.FC<CustomAlertModalProps> = React.memo(
 
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const scaleAnim = useRef(new Animated.Value(0.92)).current;
-
-    const metrics = useMemo(
-      () => getScaleMetrics(width, height, insets),
-      [width, height, insets],
-    );
 
     const styles = useMemo(() => {
       if (!alertData) return {} as CustomAlertStyles;

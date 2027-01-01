@@ -1,12 +1,7 @@
 import React, { useMemo } from "react";
-import {
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  useWindowDimensions,
-} from "react-native";
+import { StyleSheet, Text, TouchableOpacity } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { scaleSize } from "../utils/scaling";
+import { scaleSize, useScaleMetrics } from "../utils/scaling";
 import { COLORS } from "../constants/colors";
 import { triggerSelectionHaptic } from "../utils/haptics";
 
@@ -17,7 +12,7 @@ interface SuggestionItemProps {
 
 export const SuggestionItem = React.memo<SuggestionItemProps>(
   ({ item, onSelect }) => {
-    const { width, height } = useWindowDimensions();
+    const { width, height } = useScaleMetrics();
 
     // Memoize responsive sizes — recalculate only on dimension change, not on
     // every FlatList render pass.

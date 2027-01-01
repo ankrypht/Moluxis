@@ -203,7 +203,10 @@ describe("App Info Panel Dismissal", () => {
   });
 
   it("opens info panel and dismisses it cleanly with the close button", async () => {
-    const { getByText, getByLabelText } = render(<App />);
+    const { getByText, getByLabelText, queryByLabelText } = render(<App />);
+
+    // Lazy-mounted: MoleculeInfoSheet should not mount before Info is opened
+    expect(queryByLabelText("Close info panel")).toBeNull();
 
     // Tap "Info" chip on the dock
     const infoChip = getByText("Info");
@@ -222,8 +225,18 @@ describe("App Info Panel Dismissal", () => {
       fireEvent.press(closeBtn);
     });
 
+    // Stays mounted for slide-out while remaining on the same molecule
+    expect(queryByLabelText("Close info panel")).toBeTruthy();
+
     // Verify keyboard was dismissed and close action worked
     expect(Keyboard.dismiss).toHaveBeenCalled();
+
+    // Clearing back to showcase unmounts the info sheet
+    const clearBtn = getByLabelText("Clear and back to showcase");
+    await act(async () => {
+      fireEvent.press(clearBtn);
+    });
+    expect(queryByLabelText("Close info panel")).toBeNull();
   });
 });
 

@@ -15,7 +15,6 @@ import {
   FlatList,
   StyleProp,
   ViewStyle,
-  useWindowDimensions,
   BackHandler,
   Keyboard,
 } from "react-native";
@@ -107,14 +106,16 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
     const metrics = useScaleMetrics();
     const ownStyles = useMemo(
       () =>
-        getFloatingHeaderStyles(metrics, {
-          keyboardHeight,
-          keyboardTopY,
-          headerBottom,
-        }),
-      [metrics, keyboardHeight, keyboardTopY, headerBottom],
+        passedStyles
+          ? null
+          : getFloatingHeaderStyles(metrics, {
+              keyboardHeight,
+              keyboardTopY,
+              headerBottom,
+            }),
+      [passedStyles, metrics, keyboardHeight, keyboardTopY, headerBottom],
     );
-    const styles = passedStyles ?? ownStyles;
+    const styles = passedStyles ?? ownStyles!;
 
     const {
       searchText: internalSearchText,
@@ -134,7 +135,10 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
         ? props.showSuggestions
         : internalShowSuggestions;
     const onTextChange = props.onTextChange || handleInternalTextChange;
-    const onFocus = props.onFocus || (() => setInternalShowSuggestions(true));
+    const handleDefaultFocus = useCallback(() => {
+      setInternalShowSuggestions(true);
+    }, [setInternalShowSuggestions]);
+    const onFocus = props.onFocus ?? handleDefaultFocus;
 
     const lastMoleculeKeyRef = useRef<string | null>(null);
     const currentKey = moleculeData?.cid || moleculeData?.name || null;
@@ -249,12 +253,12 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
       [handleSelectSuggestion],
     );
 
-    const { width, height } = useWindowDimensions();
+    const { width, height } = metrics;
     const isTablet = Math.min(width, height) >= 600;
     const suggestionsMaxHeight = useMemo(
       () =>
         computeSuggestionsMaxHeight({
-          height: height > 0 ? height : metrics.height,
+          height,
           isLandscape,
           insets: metrics.insets,
           scaleSize: metrics.scaleSize,
@@ -264,7 +268,6 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
         }),
       [
         height,
-        metrics.height,
         metrics.insets,
         metrics.scaleSize,
         isLandscape,

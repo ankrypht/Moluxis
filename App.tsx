@@ -5,22 +5,21 @@ import React, {
   useCallback,
   useMemo,
 } from "react";
+import { View, type TextInputInstance, Keyboard } from "react-native";
 import {
-  View,
-  type TextInputInstance,
-  Keyboard,
-  useWindowDimensions,
-} from "react-native";
-import {
-  useSafeAreaInsets,
   SafeAreaProvider,
   type EdgeInsets,
 } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 
-import { VisualizationType, MoleculeInfo } from "./src/types";
+import {
+  VisualizationType,
+  MoleculeInfo,
+  SavedCompoundItem,
+} from "./src/types";
 import { getDefaultStructureFormat } from "./src/utils/structure";
+import { ScaleMetricsProvider, useScaleMetrics } from "./src/utils/scaling";
 import { useMoleculeSearch } from "./src/hooks/useMoleculeSearch";
 import { useCompoundHistoryAndBookmarks } from "./src/hooks/useCompoundHistoryAndBookmarks";
 import {
@@ -29,7 +28,6 @@ import {
 } from "./src/hooks/useNotificationsAndUpdates";
 import { useSystemUI } from "./src/hooks/useSystemUI";
 import { useAutocomplete } from "./src/hooks/useAutocomplete";
-import { useSnapshotCapture } from "./src/hooks/useSnapshotCapture";
 import {
   MeasurementProvider,
   useMeasurementStatus,
@@ -37,7 +35,10 @@ import {
 import { useAppLayoutStyles } from "./src/hooks/useAppLayoutStyles";
 import { useAppBackHandler } from "./src/hooks/useAppBackHandler";
 import { FeaturedCategoryKey } from "./src/constants/featuredMolecules";
-import { setSavedFeaturedCategory } from "./src/components/HomeScreen";
+import {
+  HomeScreen,
+  setSavedFeaturedCategory,
+} from "./src/components/HomeScreen";
 import { getStyles } from "./App.styles";
 
 import {
@@ -58,6 +59,8 @@ import { ErrorBoundary } from "./src/components/ErrorBoundary";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
+const EMPTY_SAVED_ITEMS: SavedCompoundItem[] = [];
+
 export default function App() {
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
@@ -65,9 +68,11 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <ErrorBoundary>
-        <MoleculeExplorer />
-      </ErrorBoundary>
+      <ScaleMetricsProvider>
+        <ErrorBoundary>
+          <MoleculeExplorer />
+        </ErrorBoundary>
+      </ScaleMetricsProvider>
     </SafeAreaProvider>
   );
 }
@@ -82,9 +87,7 @@ function MoleculeExplorer() {
     updateMoleculeData,
   } = useMoleculeSearch();
 
-  const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
-  const isLandscape = width > height;
+  const { width, height, insets, isLandscape } = useScaleMetrics();
 
   const { isKeyboardVisible, keyboardHeight, keyboardTopY } = useSystemUI();
 
@@ -155,15 +158,13 @@ function MoleculeExplorer() {
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [showDevTestModal, setShowDevTestModal] = useState(false);
 
-  // Snapshots
-  const {
-    snapshotUri,
-    isCapturingSnapshot,
-    handleCaptureSnapshot,
-    handleCaptureFullSnapshot,
-    handleSnapshotCaptured,
-    resetSnapshot,
-  } = useSnapshotCapture(moleculeViewerRef, currentMoleculeKey);
+  // Snapshots callback bridge (actual snapshot state lives inside ShareExportModalHost)
+  const snapshotCapturedRef = useRef<((dataUri: string | null) => void) | null>(
+    null,
+  );
+  const handleSnapshotCaptured = useCallback((dataUri: string | null) => {
+    snapshotCapturedRef.current?.(dataUri);
+  }, []);
 
   // Measurement
   const handleStartMeasuring = useCallback(() => {
@@ -223,12 +224,9 @@ function MoleculeExplorer() {
         setShowAboutModal={setShowAboutModal}
         showDevTestModal={showDevTestModal}
         setShowDevTestModal={setShowDevTestModal}
-        snapshotUri={snapshotUri}
-        isCapturingSnapshot={isCapturingSnapshot}
-        handleCaptureSnapshot={handleCaptureSnapshot}
-        handleCaptureFullSnapshot={handleCaptureFullSnapshot}
+        currentMoleculeKey={currentMoleculeKey}
+        snapshotCapturedRef={snapshotCapturedRef}
         handleSnapshotCaptured={handleSnapshotCaptured}
-        resetSnapshot={resetSnapshot}
       />
     </MeasurementProvider>
   );
@@ -278,12 +276,11 @@ interface MoleculeExplorerContentProps {
   setShowAboutModal: React.Dispatch<React.SetStateAction<boolean>>;
   showDevTestModal: boolean;
   setShowDevTestModal: React.Dispatch<React.SetStateAction<boolean>>;
-  snapshotUri: string | null;
-  isCapturingSnapshot: boolean;
-  handleCaptureSnapshot: () => void;
-  handleCaptureFullSnapshot?: () => Promise<string | null>;
+  currentMoleculeKey: string | null;
+  snapshotCapturedRef: React.RefObject<
+    ((dataUri: string | null) => void) | null
+  >;
   handleSnapshotCaptured: (dataUri: string | null) => void;
-  resetSnapshot: () => void;
 }
 
 const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
@@ -328,12 +325,9 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
   setShowAboutModal,
   showDevTestModal,
   setShowDevTestModal,
-  snapshotUri,
-  isCapturingSnapshot,
-  handleCaptureSnapshot,
-  handleCaptureFullSnapshot,
+  currentMoleculeKey,
+  snapshotCapturedRef,
   handleSnapshotCaptured,
-  resetSnapshot,
 }: MoleculeExplorerContentProps) {
   const {
     history,
@@ -450,18 +444,22 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
     clearSuggestions,
   ]);
 
+  const [infoSheetOpenedKey, setInfoSheetOpenedKey] = useState<string | null>(
+    null,
+  );
+
   const resetOverlaysForTransition = useCallback(() => {
     searchInputRef.current?.blur();
     Keyboard.dismiss();
     setIsAnimated(false);
     handleCloseMeasure();
     setShowInfo(false);
+    setInfoSheetOpenedKey(null);
     setShowDisplayOptions(false);
     setShowHistoryModal(false);
     setShowShareModal(false);
     setShowAboutModal(false);
     setShowControls(true);
-    resetSnapshot();
   }, [
     searchInputRef,
     setIsAnimated,
@@ -472,7 +470,6 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
     setShowShareModal,
     setShowAboutModal,
     setShowControls,
-    resetSnapshot,
   ]);
 
   const handleSearch = useCallback(
@@ -574,10 +571,21 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
   const handleToggleInfo = useCallback(() => {
     searchInputRef.current?.blur();
     Keyboard.dismiss();
-    setShowInfo((prev) => !prev);
+    const next = !showInfo;
+    setShowInfo(next);
+    if (next && currentMoleculeKey !== null) {
+      setInfoSheetOpenedKey(currentMoleculeKey);
+    }
     setShowDisplayOptions(false);
     handleCloseMeasure();
-  }, [handleCloseMeasure, searchInputRef, setShowInfo, setShowDisplayOptions]);
+  }, [
+    handleCloseMeasure,
+    searchInputRef,
+    showInfo,
+    currentMoleculeKey,
+    setShowInfo,
+    setShowDisplayOptions,
+  ]);
 
   const handleCloseInfo = useCallback(() => {
     setShowInfo(false);
@@ -608,9 +616,7 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
     setShowDisplayOptions(false);
     setShowHistoryModal(false);
     setShowAboutModal(false);
-    handleCaptureSnapshot();
   }, [
-    handleCaptureSnapshot,
     searchInputRef,
     setShowShareModal,
     setShowInfo,
@@ -621,8 +627,7 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
 
   const handleCloseShareModal = useCallback(() => {
     setShowShareModal(false);
-    resetSnapshot();
-  }, [resetSnapshot, setShowShareModal]);
+  }, [setShowShareModal]);
 
   const handleEnterZenMode = useCallback(() => {
     setShowControls(false);
@@ -767,6 +772,12 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
     onClearToShowcase: handleClearToShowcase,
   });
 
+  const shouldMountInfoSheet =
+    Boolean(moleculeData && !isLoading) &&
+    (showInfo ||
+      (currentMoleculeKey !== null &&
+        infoSheetOpenedKey === currentMoleculeKey));
+
   const isCompactDock = Boolean(isLandscape && (showInfo || showShareModal));
 
   return (
@@ -787,14 +798,19 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
         measurementMode={measurementMode}
         onAtomPicked={handleAtomPicked}
         containerStyle={dynamicViewerContainerStyle}
-        onSelectMolecule={handleSelectSuggestion}
-        topOffset={headerHeight > 0 ? headerHeight : 0}
-        history={history}
-        bookmarks={bookmarks}
-        onOpenHistory={handleOpenHistoryModal}
-        onOpenAbout={handleOpenAboutModal}
         onSnapshotCaptured={handleSnapshotCaptured}
-      />
+      >
+        {!moleculeData && !isLoading ? (
+          <HomeScreen
+            onSelectMolecule={handleSelectSuggestion}
+            topOffset={headerHeight > 0 ? headerHeight : 0}
+            history={history}
+            bookmarks={bookmarks}
+            onOpenHistory={handleOpenHistoryModal}
+            onOpenAbout={handleOpenAboutModal}
+          />
+        ) : null}
+      </MoleculeViewer>
 
       {/* FLOATING HEADER (Island) */}
       {showControls && !isMeasuring && (
@@ -891,7 +907,7 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
         !showHistoryModal && <MeasurementPanel isLandscape={isLandscape} />}
 
       {/* ANIMATED BOTTOM SHEET / SIDE DRAWER (Info Panel) */}
-      {moleculeData && !isLoading && (
+      {shouldMountInfoSheet && moleculeData && (
         <MoleculeInfoSheet
           moleculeData={moleculeData}
           showInfo={showInfo}
@@ -923,8 +939,10 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
         historyModalTab={historyModalTab}
         onCloseHistoryModal={handleCloseHistoryModal}
         onSelectCompound={handleSelectSuggestion}
-        history={history}
-        bookmarks={bookmarks}
+        history={showHistoryModal ? history : EMPTY_SAVED_ITEMS}
+        bookmarks={
+          showHistoryModal || showDevTestModal ? bookmarks : EMPTY_SAVED_ITEMS
+        }
         onToggleBookmark={toggleBookmark}
         onRemoveHistoryItem={removeHistory}
         onRemoveBookmarkItem={removeBookmark}
@@ -933,12 +951,10 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
         isBookmarked={isBookmarked}
         showShareModal={showShareModal}
         onCloseShareModal={handleCloseShareModal}
-        moleculeData={moleculeData}
-        snapshotUri={snapshotUri}
-        isCapturingSnapshot={isCapturingSnapshot}
-        onRefreshSnapshot={handleCaptureSnapshot}
-        onCaptureFullSnapshot={handleCaptureFullSnapshot}
-        onResetSnapshot={resetSnapshot}
+        moleculeData={showShareModal ? moleculeData : null}
+        moleculeViewerRef={moleculeViewerRef}
+        currentMoleculeKey={currentMoleculeKey}
+        snapshotCapturedRef={snapshotCapturedRef}
         showAboutModal={showAboutModal}
         onCloseAboutModal={handleCloseAboutModal}
         onOpenWhatsNew={handleOpenWhatsNewFromAbout}

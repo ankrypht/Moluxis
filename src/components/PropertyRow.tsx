@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
-import { View, Text, StyleSheet, useWindowDimensions } from "react-native";
-import { scaleSize } from "../utils/scaling";
+import { View, Text, StyleSheet } from "react-native";
+import { scaleSize, useScaleMetrics } from "../utils/scaling";
 import { COLORS } from "../constants/colors";
 
 interface PropertyRowProps {
@@ -8,32 +8,39 @@ interface PropertyRowProps {
   value: string | undefined;
 }
 
+const PropertyRowContent: React.FC<{ label: string; value: string }> = ({
+  label,
+  value,
+}) => {
+  const { width, height } = useScaleMetrics();
+
+  const computedStyles = useMemo(() => {
+    const fontSize = scaleSize(14, width, height);
+    const paddingVertical = scaleSize(8, width, height);
+    return {
+      row: [styles.propertyRow, { paddingVertical }],
+      label: [styles.propertyLabel, { fontSize }],
+      value: [styles.propertyValue, { fontSize }],
+    };
+  }, [width, height]);
+
+  return (
+    <View style={computedStyles.row}>
+      <Text allowFontScaling={false} style={computedStyles.label}>
+        {label}
+      </Text>
+      <Text allowFontScaling={false} style={computedStyles.value}>
+        {value}
+      </Text>
+    </View>
+  );
+};
+
 export const PropertyRow: React.FC<PropertyRowProps> = React.memo(
   ({ label, value }) => {
-    const { width, height } = useWindowDimensions();
-
-    const computedStyles = useMemo(() => {
-      const fontSize = scaleSize(14, width, height);
-      const paddingVertical = scaleSize(8, width, height);
-      return {
-        row: [styles.propertyRow, { paddingVertical }],
-        label: [styles.propertyLabel, { fontSize }],
-        value: [styles.propertyValue, { fontSize }],
-      };
-    }, [width, height]);
-
     if (!value || value === "N/A") return null;
 
-    return (
-      <View style={computedStyles.row}>
-        <Text allowFontScaling={false} style={computedStyles.label}>
-          {label}
-        </Text>
-        <Text allowFontScaling={false} style={computedStyles.value}>
-          {value}
-        </Text>
-      </View>
-    );
+    return <PropertyRowContent label={label} value={value} />;
   },
 );
 

@@ -37,7 +37,7 @@ import {
 } from "../utils/haptics";
 import { useBottomSheetAnimation } from "../hooks/useModalAnimation";
 import { AboutModalStyles, getAboutModalStyles } from "./AboutModal.styles";
-import { useScaleMetrics } from "../utils/scaling";
+import { ScaleMetrics, WithScaleMetrics } from "../utils/scaling";
 
 const APP_ICON = require("../../assets/about-icon.png");
 
@@ -62,622 +62,476 @@ const DATA_SOURCE_VISUALS: Record<
   "3dmol": { icon: "layers-outline", color: COLORS.purple },
 };
 
-export const AboutModal: React.FC<AboutModalProps> = React.memo(
-  ({
+const AboutModalInner: React.FC<
+  AboutModalProps & { metrics?: ScaleMetrics }
+> = ({
+  visible,
+  onClose,
+  onOpenWhatsNew,
+  onCheckForUpdates,
+  styles: passedStyles,
+  isLandscape = false,
+  height = 700,
+  metrics,
+}) => {
+  const ownStyles = useMemo(
+    () =>
+      !passedStyles && visible
+        ? getAboutModalStyles(metrics!)
+        : ({} as AboutModalStyles),
+    [passedStyles, visible, metrics],
+  );
+  const styles = passedStyles ?? ownStyles;
+  const appVersion = getAppVersion();
+  const { slideAnim, fadeAnim, sheetHeight } = useBottomSheetAnimation({
     visible,
-    onClose,
-    onOpenWhatsNew,
-    onCheckForUpdates,
-    styles: passedStyles,
-    isLandscape = false,
-    height = 700,
-  }) => {
-    const metrics = useScaleMetrics();
-    const ownStyles = useMemo(
-      () => (visible ? getAboutModalStyles(metrics) : ({} as AboutModalStyles)),
-      [visible, metrics],
-    );
-    const styles = passedStyles ?? ownStyles;
-    const appVersion = getAppVersion();
-    const { slideAnim, fadeAnim, sheetHeight } = useBottomSheetAnimation({
-      visible,
-      height,
-      isLandscape,
-      heightRatio: 0.82,
-    });
+    height,
+    isLandscape,
+    heightRatio: 0.82,
+  });
 
-    const [updateStatus, setUpdateStatus] = useState<UpdateCheckStatus>("idle");
-    const [prevVisible, setPrevVisible] = useState(visible);
+  const [updateStatus, setUpdateStatus] = useState<UpdateCheckStatus>("idle");
+  const [prevVisible, setPrevVisible] = useState(visible);
 
-    if (visible !== prevVisible) {
-      setPrevVisible(visible);
-      if (visible) {
-        setUpdateStatus("idle");
-      }
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (visible) {
+      setUpdateStatus("idle");
     }
+  }
 
-    const handleClose = useCallback(() => {
-      triggerImpactLight();
-      onClose();
-    }, [onClose]);
+  const handleClose = useCallback(() => {
+    triggerImpactLight();
+    onClose();
+  }, [onClose]);
 
-    const handleOpenLink = useCallback((url: string) => {
-      triggerSelectionHaptic();
-      openExternalUrl(url).catch(() => {});
-    }, []);
+  const handleOpenLink = useCallback((url: string) => {
+    triggerSelectionHaptic();
+    openExternalUrl(url).catch(() => {});
+  }, []);
 
-    const handleRateApp = useCallback(() => {
-      triggerSelectionHaptic();
-      openPlayStoreUpdate().catch((error) => {
-        console.warn("Failed to open Google Play:", error);
+  const handleRateApp = useCallback(() => {
+    triggerSelectionHaptic();
+    openPlayStoreUpdate().catch((error) => {
+      console.warn("Failed to open Google Play:", error);
+    });
+  }, []);
+
+  const handleShareApp = useCallback(async () => {
+    triggerSuccessHaptic();
+    try {
+      await Share.share({
+        title: `${APP_NAME} — 3D Molecule & Crystal Explorer`,
+        message: `Explore molecules and crystal lattices in interactive 3D with ${APP_NAME} (open source on GitHub)!\n\nGoogle Play: ${PLAY_STORE_URL}\nGitHub: ${GITHUB_REPO_URL}`,
       });
-    }, []);
+    } catch (error) {
+      console.warn("Failed to share app:", error);
+    }
+  }, []);
 
-    const handleShareApp = useCallback(async () => {
-      triggerSuccessHaptic();
-      try {
-        await Share.share({
-          title: `${APP_NAME} — 3D Molecule & Crystal Explorer`,
-          message: `Explore molecules and crystal lattices in interactive 3D with ${APP_NAME} (open source on GitHub)!\n\nGoogle Play: ${PLAY_STORE_URL}\nGitHub: ${GITHUB_REPO_URL}`,
-        });
-      } catch (error) {
-        console.warn("Failed to share app:", error);
+  const handleWhatsNew = useCallback(() => {
+    triggerImpactLight();
+    onClose();
+    onOpenWhatsNew?.();
+  }, [onClose, onOpenWhatsNew]);
+
+  const handleCheckUpdates = useCallback(async () => {
+    if (!onCheckForUpdates || updateStatus === "checking") return;
+    triggerSelectionHaptic();
+    setUpdateStatus("checking");
+    try {
+      const info = await onCheckForUpdates();
+      if (info) {
+        setUpdateStatus("idle");
+        onClose();
+      } else {
+        setUpdateStatus("upToDate");
       }
-    }, []);
+    } catch {
+      setUpdateStatus("error");
+    }
+  }, [onCheckForUpdates, updateStatus, onClose]);
 
-    const handleWhatsNew = useCallback(() => {
-      triggerImpactLight();
-      onClose();
-      onOpenWhatsNew?.();
-    }, [onClose, onOpenWhatsNew]);
+  if (!visible) return null;
 
-    const handleCheckUpdates = useCallback(async () => {
-      if (!onCheckForUpdates || updateStatus === "checking") return;
-      triggerSelectionHaptic();
-      setUpdateStatus("checking");
-      try {
-        const info = await onCheckForUpdates();
-        if (info) {
-          setUpdateStatus("idle");
-          onClose();
-        } else {
-          setUpdateStatus("upToDate");
-        }
-      } catch {
-        setUpdateStatus("error");
-      }
-    }, [onCheckForUpdates, updateStatus, onClose]);
+  const getUpdateDescription = () => {
+    switch (updateStatus) {
+      case "checking":
+        return "Checking GitHub Releases...";
+      case "upToDate":
+        return `You're on the latest version (v${appVersion})`;
+      case "error":
+        return "Couldn't check right now — tap to retry";
+      default:
+        return "Check GitHub Releases for newer versions";
+    }
+  };
 
-    if (!visible) return null;
+  return (
+    <Animated.View
+      testID="about-modal"
+      accessibilityViewIsModal={true}
+      style={[styles.aboutBackdrop, { opacity: fadeAnim }]}
+    >
+      <Pressable
+        testID="about-modal-backdrop"
+        style={{ flex: 1 }}
+        onPress={handleClose}
+        accessible={false}
+      />
 
-    const getUpdateDescription = () => {
-      switch (updateStatus) {
-        case "checking":
-          return "Checking GitHub Releases...";
-        case "upToDate":
-          return `You're on the latest version (v${appVersion})`;
-        case "error":
-          return "Couldn't check right now — tap to retry";
-        default:
-          return "Check GitHub Releases for newer versions";
-      }
-    };
-
-    return (
       <Animated.View
-        testID="about-modal"
-        accessibilityViewIsModal={true}
-        style={[styles.aboutBackdrop, { opacity: fadeAnim }]}
+        style={[
+          styles.aboutModalContainer,
+          isLandscape
+            ? styles.aboutModalContainerLandscape
+            : { maxHeight: sheetHeight, height: sheetHeight },
+          {
+            transform: [
+              isLandscape
+                ? { translateX: slideAnim }
+                : { translateY: slideAnim },
+            ],
+          },
+        ]}
       >
-        <Pressable
-          testID="about-modal-backdrop"
-          style={{ flex: 1 }}
-          onPress={handleClose}
-          accessible={false}
-        />
+        {/* Header */}
+        <View style={styles.aboutModalHeader}>
+          <View style={styles.aboutModalTopBar}>
+            <View style={styles.aboutModalTitleRow}>
+              <View style={styles.aboutModalIconBadge}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={18}
+                  color={COLORS.primary}
+                />
+              </View>
+              <View>
+                <Text allowFontScaling={false} style={styles.aboutModalTitle}>
+                  About {APP_NAME}
+                </Text>
+                <Text
+                  allowFontScaling={false}
+                  style={styles.aboutModalSubtitle}
+                >
+                  v{appVersion} • Open Source
+                </Text>
+              </View>
+            </View>
 
-        <Animated.View
-          style={[
-            styles.aboutModalContainer,
-            isLandscape
-              ? styles.aboutModalContainerLandscape
-              : { maxHeight: sheetHeight, height: sheetHeight },
-            {
-              transform: [
-                isLandscape
-                  ? { translateX: slideAnim }
-                  : { translateY: slideAnim },
-              ],
-            },
-          ]}
+            <TouchableOpacity
+              testID="close-about-modal"
+              accessibilityRole="button"
+              accessibilityLabel="Close about modal"
+              style={styles.aboutCloseButton}
+              onPress={handleClose}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons name="close" size={18} color={COLORS.textSecondary} />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <ScrollView
+          style={styles.aboutContentScroll}
+          contentContainerStyle={styles.aboutContentContainer}
+          showsVerticalScrollIndicator={false}
         >
-          {/* Header */}
-          <View style={styles.aboutModalHeader}>
-            <View style={styles.aboutModalTopBar}>
-              <View style={styles.aboutModalTitleRow}>
-                <View style={styles.aboutModalIconBadge}>
-                  <Ionicons
-                    name="information-circle-outline"
-                    size={18}
-                    color={COLORS.primary}
-                  />
-                </View>
-                <View>
-                  <Text allowFontScaling={false} style={styles.aboutModalTitle}>
-                    About {APP_NAME}
-                  </Text>
-                  <Text
-                    allowFontScaling={false}
-                    style={styles.aboutModalSubtitle}
-                  >
-                    v{appVersion} • Open Source
-                  </Text>
-                </View>
+          {/* Brand Hero Card */}
+          <View style={styles.aboutHeroCard} testID="about-hero-card">
+            <View style={styles.aboutHeroTopRow}>
+              <View style={styles.aboutAppIconFrame}>
+                <Image
+                  source={APP_ICON}
+                  style={styles.aboutAppIconImage}
+                  resizeMode="cover"
+                  accessibilityLabel={`${APP_NAME} app icon`}
+                />
               </View>
 
-              <TouchableOpacity
-                testID="close-about-modal"
-                accessibilityRole="button"
-                accessibilityLabel="Close about modal"
-                style={styles.aboutCloseButton}
-                onPress={handleClose}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Ionicons name="close" size={18} color={COLORS.textSecondary} />
-              </TouchableOpacity>
+              <View style={styles.aboutHeroTextCol}>
+                <View style={styles.aboutHeroNameRow}>
+                  <Text
+                    allowFontScaling={false}
+                    style={styles.aboutHeroAppName}
+                  >
+                    {APP_NAME}
+                  </Text>
+                  <View style={styles.aboutVersionPill}>
+                    <Text
+                      allowFontScaling={false}
+                      style={styles.aboutVersionPillText}
+                    >
+                      v{appVersion}
+                    </Text>
+                  </View>
+                  <View style={styles.aboutOpenSourcePill}>
+                    <Text
+                      allowFontScaling={false}
+                      style={styles.aboutOpenSourcePillText}
+                    >
+                      Open Source
+                    </Text>
+                  </View>
+                </View>
+                <Text allowFontScaling={false} style={styles.aboutHeroTagline}>
+                  Interactive 3D &amp; 2D molecule and crystal lattice explorer.
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.aboutAuthorBar}>
+              <View style={styles.aboutAuthorLeft}>
+                <Ionicons
+                  name="code-slash-outline"
+                  size={14}
+                  color={COLORS.primary}
+                />
+                <Text allowFontScaling={false} style={styles.aboutAuthorLabel}>
+                  Made by{" "}
+                  <Text style={styles.aboutAuthorName}>{APP_AUTHOR}</Text>
+                </Text>
+              </View>
+              <Text allowFontScaling={false} style={styles.aboutLicenseTag}>
+                {APP_LICENSE}
+              </Text>
             </View>
           </View>
 
-          <ScrollView
-            style={styles.aboutContentScroll}
-            contentContainerStyle={styles.aboutContentContainer}
-            showsVerticalScrollIndicator={false}
-          >
-            {/* Brand Hero Card */}
-            <View style={styles.aboutHeroCard} testID="about-hero-card">
-              <View style={styles.aboutHeroTopRow}>
-                <View style={styles.aboutAppIconFrame}>
-                  <Image
-                    source={APP_ICON}
-                    style={styles.aboutAppIconImage}
-                    resizeMode="cover"
-                    accessibilityLabel={`${APP_NAME} app icon`}
+          {/* Open Source & Community */}
+          <Text allowFontScaling={false} style={styles.aboutSectionLabel}>
+            Open Source &amp; Community
+          </Text>
+          <View style={styles.aboutGroupCard}>
+            <TouchableOpacity
+              testID="about-github-row"
+              accessibilityRole="button"
+              accessibilityLabel="Open Source on GitHub"
+              style={[styles.aboutRow, styles.aboutRowDivider]}
+              onPress={() => handleOpenLink(GITHUB_REPO_URL)}
+              activeOpacity={0.75}
+            >
+              <View style={styles.aboutRowLeft}>
+                <View
+                  style={[
+                    styles.aboutRowIconBadge,
+                    {
+                      backgroundColor: addOpacity(COLORS.textPrimary, 0.1),
+                      borderColor: addOpacity(COLORS.textPrimary, 0.25),
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="logo-github"
+                    size={20}
+                    color={COLORS.textPrimary}
                   />
                 </View>
-
-                <View style={styles.aboutHeroTextCol}>
-                  <View style={styles.aboutHeroNameRow}>
-                    <Text
-                      allowFontScaling={false}
-                      style={styles.aboutHeroAppName}
-                    >
-                      {APP_NAME}
-                    </Text>
-                    <View style={styles.aboutVersionPill}>
-                      <Text
-                        allowFontScaling={false}
-                        style={styles.aboutVersionPillText}
-                      >
-                        v{appVersion}
-                      </Text>
-                    </View>
-                    <View style={styles.aboutOpenSourcePill}>
-                      <Text
-                        allowFontScaling={false}
-                        style={styles.aboutOpenSourcePillText}
-                      >
-                        Open Source
-                      </Text>
-                    </View>
-                  </View>
+                <View style={styles.aboutRowTextCol}>
+                  <Text allowFontScaling={false} style={styles.aboutRowTitle}>
+                    Open Source on GitHub
+                  </Text>
                   <Text
                     allowFontScaling={false}
-                    style={styles.aboutHeroTagline}
+                    style={styles.aboutRowDescription}
                   >
-                    Interactive 3D &amp; 2D molecule and crystal lattice
-                    explorer.
+                    {GITHUB_REPO} • Star, fork &amp; contribute
+                  </Text>
+                </View>
+              </View>
+              <Ionicons
+                name="open-outline"
+                size={16}
+                color={COLORS.textMuted}
+              />
+            </TouchableOpacity>
+
+            <View
+              style={[styles.aboutFeedbackBlock, styles.aboutRowDivider]}
+              testID="about-feedback-section"
+            >
+              <View style={styles.aboutRowLeft}>
+                <View
+                  style={[
+                    styles.aboutRowIconBadge,
+                    {
+                      backgroundColor: addOpacity(COLORS.amber, 0.14),
+                      borderColor: addOpacity(COLORS.amber, 0.35),
+                    },
+                  ]}
+                >
+                  <Ionicons name="bug-outline" size={18} color={COLORS.amber} />
+                </View>
+                <View style={styles.aboutRowTextCol}>
+                  <Text allowFontScaling={false} style={styles.aboutRowTitle}>
+                    Report a Bug or Suggest Feature
+                  </Text>
+                  <Text
+                    allowFontScaling={false}
+                    style={styles.aboutRowDescription}
+                  >
+                    Send an email directly or open a GitHub issue
                   </Text>
                 </View>
               </View>
 
-              <View style={styles.aboutAuthorBar}>
-                <View style={styles.aboutAuthorLeft}>
+              <View style={styles.aboutFeedbackActionsRow}>
+                <TouchableOpacity
+                  testID="about-email-feedback-button"
+                  accessibilityRole="button"
+                  accessibilityLabel="Report a bug or suggest a feature via email"
+                  style={[
+                    styles.aboutFeedbackActionBtn,
+                    styles.aboutFeedbackEmailBtn,
+                  ]}
+                  onPress={() =>
+                    handleOpenLink(getFeedbackMailtoUrl(appVersion))
+                  }
+                  activeOpacity={0.75}
+                >
                   <Ionicons
-                    name="code-slash-outline"
-                    size={14}
+                    name="mail-outline"
+                    size={15}
                     color={COLORS.primary}
                   />
                   <Text
                     allowFontScaling={false}
-                    style={styles.aboutAuthorLabel}
+                    style={styles.aboutFeedbackEmailText}
                   >
-                    Made by{" "}
-                    <Text style={styles.aboutAuthorName}>{APP_AUTHOR}</Text>
+                    Email Developer
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  testID="about-issues-button"
+                  accessibilityRole="button"
+                  accessibilityLabel="Report a bug or suggest a feature on GitHub Issues"
+                  style={[
+                    styles.aboutFeedbackActionBtn,
+                    styles.aboutFeedbackGithubBtn,
+                  ]}
+                  onPress={() => handleOpenLink(GITHUB_ISSUES_URL)}
+                  activeOpacity={0.75}
+                >
+                  <Ionicons
+                    name="logo-github"
+                    size={15}
+                    color={COLORS.textPrimary}
+                  />
+                  <Text
+                    allowFontScaling={false}
+                    style={styles.aboutFeedbackGithubText}
+                  >
+                    GitHub Issues
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              testID="about-rate-row"
+              accessibilityRole="button"
+              accessibilityLabel="Rate Moluxis on Google Play"
+              style={[styles.aboutRow, styles.aboutRowDivider]}
+              onPress={handleRateApp}
+              activeOpacity={0.75}
+            >
+              <View style={styles.aboutRowLeft}>
+                <View
+                  style={[
+                    styles.aboutRowIconBadge,
+                    {
+                      backgroundColor: addOpacity(COLORS.emerald, 0.14),
+                      borderColor: addOpacity(COLORS.emerald, 0.35),
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="logo-google-playstore"
+                    size={18}
+                    color={COLORS.emerald}
+                  />
+                </View>
+                <View style={styles.aboutRowTextCol}>
+                  <Text allowFontScaling={false} style={styles.aboutRowTitle}>
+                    Rate on Google Play
+                  </Text>
+                  <Text
+                    allowFontScaling={false}
+                    style={styles.aboutRowDescription}
+                  >
+                    Support {APP_NAME} with a review
                   </Text>
                 </View>
-                <Text allowFontScaling={false} style={styles.aboutLicenseTag}>
-                  {APP_LICENSE}
-                </Text>
               </View>
-            </View>
+              <Ionicons
+                name="open-outline"
+                size={16}
+                color={COLORS.textMuted}
+              />
+            </TouchableOpacity>
 
-            {/* Open Source & Community */}
-            <Text allowFontScaling={false} style={styles.aboutSectionLabel}>
-              Open Source &amp; Community
-            </Text>
-            <View style={styles.aboutGroupCard}>
-              <TouchableOpacity
-                testID="about-github-row"
-                accessibilityRole="button"
-                accessibilityLabel="Open Source on GitHub"
-                style={[styles.aboutRow, styles.aboutRowDivider]}
-                onPress={() => handleOpenLink(GITHUB_REPO_URL)}
-                activeOpacity={0.75}
-              >
-                <View style={styles.aboutRowLeft}>
-                  <View
-                    style={[
-                      styles.aboutRowIconBadge,
-                      {
-                        backgroundColor: addOpacity(COLORS.textPrimary, 0.1),
-                        borderColor: addOpacity(COLORS.textPrimary, 0.25),
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name="logo-github"
-                      size={20}
-                      color={COLORS.textPrimary}
-                    />
-                  </View>
-                  <View style={styles.aboutRowTextCol}>
-                    <Text allowFontScaling={false} style={styles.aboutRowTitle}>
-                      Open Source on GitHub
-                    </Text>
-                    <Text
-                      allowFontScaling={false}
-                      style={styles.aboutRowDescription}
-                    >
-                      {GITHUB_REPO} • Star, fork &amp; contribute
-                    </Text>
-                  </View>
+            <TouchableOpacity
+              testID="about-share-row"
+              accessibilityRole="button"
+              accessibilityLabel="Share Moluxis app"
+              style={styles.aboutRow}
+              onPress={handleShareApp}
+              activeOpacity={0.75}
+            >
+              <View style={styles.aboutRowLeft}>
+                <View
+                  style={[
+                    styles.aboutRowIconBadge,
+                    {
+                      backgroundColor: addOpacity(COLORS.cyan, 0.14),
+                      borderColor: addOpacity(COLORS.cyan, 0.35),
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="share-social-outline"
+                    size={18}
+                    color={COLORS.cyan}
+                  />
                 </View>
-                <Ionicons
-                  name="open-outline"
-                  size={16}
-                  color={COLORS.textMuted}
-                />
-              </TouchableOpacity>
-
-              <View
-                style={[styles.aboutFeedbackBlock, styles.aboutRowDivider]}
-                testID="about-feedback-section"
-              >
-                <View style={styles.aboutRowLeft}>
-                  <View
-                    style={[
-                      styles.aboutRowIconBadge,
-                      {
-                        backgroundColor: addOpacity(COLORS.amber, 0.14),
-                        borderColor: addOpacity(COLORS.amber, 0.35),
-                      },
-                    ]}
+                <View style={styles.aboutRowTextCol}>
+                  <Text allowFontScaling={false} style={styles.aboutRowTitle}>
+                    Share {APP_NAME}
+                  </Text>
+                  <Text
+                    allowFontScaling={false}
+                    style={styles.aboutRowDescription}
                   >
-                    <Ionicons
-                      name="bug-outline"
-                      size={18}
-                      color={COLORS.amber}
-                    />
-                  </View>
-                  <View style={styles.aboutRowTextCol}>
-                    <Text allowFontScaling={false} style={styles.aboutRowTitle}>
-                      Report a Bug or Suggest Feature
-                    </Text>
-                    <Text
-                      allowFontScaling={false}
-                      style={styles.aboutRowDescription}
-                    >
-                      Send an email directly or open a GitHub issue
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.aboutFeedbackActionsRow}>
-                  <TouchableOpacity
-                    testID="about-email-feedback-button"
-                    accessibilityRole="button"
-                    accessibilityLabel="Report a bug or suggest a feature via email"
-                    style={[
-                      styles.aboutFeedbackActionBtn,
-                      styles.aboutFeedbackEmailBtn,
-                    ]}
-                    onPress={() =>
-                      handleOpenLink(getFeedbackMailtoUrl(appVersion))
-                    }
-                    activeOpacity={0.75}
-                  >
-                    <Ionicons
-                      name="mail-outline"
-                      size={15}
-                      color={COLORS.primary}
-                    />
-                    <Text
-                      allowFontScaling={false}
-                      style={styles.aboutFeedbackEmailText}
-                    >
-                      Email Developer
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    testID="about-issues-button"
-                    accessibilityRole="button"
-                    accessibilityLabel="Report a bug or suggest a feature on GitHub Issues"
-                    style={[
-                      styles.aboutFeedbackActionBtn,
-                      styles.aboutFeedbackGithubBtn,
-                    ]}
-                    onPress={() => handleOpenLink(GITHUB_ISSUES_URL)}
-                    activeOpacity={0.75}
-                  >
-                    <Ionicons
-                      name="logo-github"
-                      size={15}
-                      color={COLORS.textPrimary}
-                    />
-                    <Text
-                      allowFontScaling={false}
-                      style={styles.aboutFeedbackGithubText}
-                    >
-                      GitHub Issues
-                    </Text>
-                  </TouchableOpacity>
+                    Share with friends &amp; chemistry enthusiasts
+                  </Text>
                 </View>
               </View>
+              <Ionicons
+                name="chevron-forward"
+                size={16}
+                color={COLORS.textMuted}
+              />
+            </TouchableOpacity>
+          </View>
 
-              <TouchableOpacity
-                testID="about-rate-row"
-                accessibilityRole="button"
-                accessibilityLabel="Rate Moluxis on Google Play"
-                style={[styles.aboutRow, styles.aboutRowDivider]}
-                onPress={handleRateApp}
-                activeOpacity={0.75}
-              >
-                <View style={styles.aboutRowLeft}>
-                  <View
-                    style={[
-                      styles.aboutRowIconBadge,
-                      {
-                        backgroundColor: addOpacity(COLORS.emerald, 0.14),
-                        borderColor: addOpacity(COLORS.emerald, 0.35),
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name="logo-google-playstore"
-                      size={18}
-                      color={COLORS.emerald}
-                    />
-                  </View>
-                  <View style={styles.aboutRowTextCol}>
-                    <Text allowFontScaling={false} style={styles.aboutRowTitle}>
-                      Rate on Google Play
-                    </Text>
-                    <Text
-                      allowFontScaling={false}
-                      style={styles.aboutRowDescription}
-                    >
-                      Support {APP_NAME} with a review
-                    </Text>
-                  </View>
-                </View>
-                <Ionicons
-                  name="open-outline"
-                  size={16}
-                  color={COLORS.textMuted}
-                />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                testID="about-share-row"
-                accessibilityRole="button"
-                accessibilityLabel="Share Moluxis app"
-                style={styles.aboutRow}
-                onPress={handleShareApp}
-                activeOpacity={0.75}
-              >
-                <View style={styles.aboutRowLeft}>
-                  <View
-                    style={[
-                      styles.aboutRowIconBadge,
-                      {
-                        backgroundColor: addOpacity(COLORS.cyan, 0.14),
-                        borderColor: addOpacity(COLORS.cyan, 0.35),
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name="share-social-outline"
-                      size={18}
-                      color={COLORS.cyan}
-                    />
-                  </View>
-                  <View style={styles.aboutRowTextCol}>
-                    <Text allowFontScaling={false} style={styles.aboutRowTitle}>
-                      Share {APP_NAME}
-                    </Text>
-                    <Text
-                      allowFontScaling={false}
-                      style={styles.aboutRowDescription}
-                    >
-                      Share with friends &amp; chemistry enthusiasts
-                    </Text>
-                  </View>
-                </View>
-                <Ionicons
-                  name="chevron-forward"
-                  size={16}
-                  color={COLORS.textMuted}
-                />
-              </TouchableOpacity>
-            </View>
-
-            {/* App & Updates */}
-            {(onOpenWhatsNew || onCheckForUpdates) && (
-              <>
-                <Text allowFontScaling={false} style={styles.aboutSectionLabel}>
-                  App &amp; Releases
-                </Text>
-                <View style={styles.aboutGroupCard}>
-                  {onOpenWhatsNew && (
-                    <TouchableOpacity
-                      testID="about-whats-new-row"
-                      accessibilityRole="button"
-                      accessibilityLabel="View What's New release highlights"
-                      style={[
-                        styles.aboutRow,
-                        Boolean(onCheckForUpdates) && styles.aboutRowDivider,
-                      ]}
-                      onPress={handleWhatsNew}
-                      activeOpacity={0.75}
-                    >
-                      <View style={styles.aboutRowLeft}>
-                        <View
-                          style={[
-                            styles.aboutRowIconBadge,
-                            {
-                              backgroundColor: addOpacity(COLORS.purple, 0.14),
-                              borderColor: addOpacity(COLORS.purple, 0.35),
-                            },
-                          ]}
-                        >
-                          <Ionicons
-                            name="sparkles-outline"
-                            size={18}
-                            color={COLORS.purple}
-                          />
-                        </View>
-                        <View style={styles.aboutRowTextCol}>
-                          <Text
-                            allowFontScaling={false}
-                            style={styles.aboutRowTitle}
-                          >
-                            What&apos;s New in v{appVersion}
-                          </Text>
-                          <Text
-                            allowFontScaling={false}
-                            style={styles.aboutRowDescription}
-                          >
-                            View release highlights &amp; recent improvements
-                          </Text>
-                        </View>
-                      </View>
-                      <Ionicons
-                        name="chevron-forward"
-                        size={16}
-                        color={COLORS.textMuted}
-                      />
-                    </TouchableOpacity>
-                  )}
-
-                  {onCheckForUpdates && (
-                    <TouchableOpacity
-                      testID="about-check-updates-row"
-                      accessibilityRole="button"
-                      accessibilityLabel="Check for app updates"
-                      style={styles.aboutRow}
-                      onPress={handleCheckUpdates}
-                      disabled={updateStatus === "checking"}
-                      activeOpacity={0.75}
-                    >
-                      <View style={styles.aboutRowLeft}>
-                        <View
-                          style={[
-                            styles.aboutRowIconBadge,
-                            {
-                              backgroundColor: addOpacity(COLORS.primary, 0.14),
-                              borderColor: addOpacity(COLORS.primary, 0.35),
-                            },
-                          ]}
-                        >
-                          {updateStatus === "checking" ? (
-                            <ActivityIndicator
-                              size="small"
-                              color={COLORS.primary}
-                            />
-                          ) : (
-                            <Ionicons
-                              name="refresh-outline"
-                              size={18}
-                              color={COLORS.primary}
-                            />
-                          )}
-                        </View>
-                        <View style={styles.aboutRowTextCol}>
-                          <Text
-                            allowFontScaling={false}
-                            style={styles.aboutRowTitle}
-                          >
-                            Check for Updates
-                          </Text>
-                          <Text
-                            allowFontScaling={false}
-                            style={[
-                              styles.aboutRowDescription,
-                              updateStatus === "upToDate" &&
-                                styles.aboutRowDescriptionSuccess,
-                              updateStatus === "error" &&
-                                styles.aboutRowDescriptionError,
-                            ]}
-                          >
-                            {getUpdateDescription()}
-                          </Text>
-                        </View>
-                      </View>
-                      {updateStatus === "upToDate" ? (
-                        <Ionicons
-                          name="checkmark-circle"
-                          size={18}
-                          color={COLORS.emerald}
-                        />
-                      ) : updateStatus === "error" ? (
-                        <Ionicons
-                          name="alert-circle-outline"
-                          size={18}
-                          color={COLORS.danger}
-                        />
-                      ) : (
-                        <Ionicons
-                          name="chevron-forward"
-                          size={16}
-                          color={COLORS.textMuted}
-                        />
-                      )}
-                    </TouchableOpacity>
-                  )}
-                </View>
-              </>
-            )}
-
-            {/* Powered By / Open Science Credits */}
-            <Text allowFontScaling={false} style={styles.aboutSectionLabel}>
-              Powered By Open Science
-            </Text>
-            <View style={styles.aboutGroupCard}>
-              {DATA_SOURCES.map((source, index) => {
-                const visual = DATA_SOURCE_VISUALS[source.id] || {
-                  icon: "globe-outline" as const,
-                  color: COLORS.primary,
-                };
-                const isLast = index === DATA_SOURCES.length - 1;
-                return (
+          {/* App & Updates */}
+          {(onOpenWhatsNew || onCheckForUpdates) && (
+            <>
+              <Text allowFontScaling={false} style={styles.aboutSectionLabel}>
+                App &amp; Releases
+              </Text>
+              <View style={styles.aboutGroupCard}>
+                {onOpenWhatsNew && (
                   <TouchableOpacity
-                    key={source.id}
-                    testID={`about-source-${source.id}`}
+                    testID="about-whats-new-row"
                     accessibilityRole="button"
-                    accessibilityLabel={`Open ${source.name} website`}
-                    style={[styles.aboutRow, !isLast && styles.aboutRowDivider]}
-                    onPress={() => handleOpenLink(source.url)}
+                    accessibilityLabel="View What's New release highlights"
+                    style={[
+                      styles.aboutRow,
+                      Boolean(onCheckForUpdates) && styles.aboutRowDivider,
+                    ]}
+                    onPress={handleWhatsNew}
                     activeOpacity={0.75}
                   >
                     <View style={styles.aboutRowLeft}>
@@ -685,15 +539,15 @@ export const AboutModal: React.FC<AboutModalProps> = React.memo(
                         style={[
                           styles.aboutRowIconBadge,
                           {
-                            backgroundColor: addOpacity(visual.color, 0.14),
-                            borderColor: addOpacity(visual.color, 0.35),
+                            backgroundColor: addOpacity(COLORS.purple, 0.14),
+                            borderColor: addOpacity(COLORS.purple, 0.35),
                           },
                         ]}
                       >
                         <Ionicons
-                          name={visual.icon}
+                          name="sparkles-outline"
                           size={18}
-                          color={visual.color}
+                          color={COLORS.purple}
                         />
                       </View>
                       <View style={styles.aboutRowTextCol}>
@@ -701,107 +555,247 @@ export const AboutModal: React.FC<AboutModalProps> = React.memo(
                           allowFontScaling={false}
                           style={styles.aboutRowTitle}
                         >
-                          {source.name}
+                          What&apos;s New in v{appVersion}
                         </Text>
                         <Text
                           allowFontScaling={false}
                           style={styles.aboutRowDescription}
                         >
-                          {source.description}
+                          View release highlights &amp; recent improvements
                         </Text>
                       </View>
                     </View>
                     <Ionicons
-                      name="open-outline"
+                      name="chevron-forward"
                       size={16}
                       color={COLORS.textMuted}
                     />
                   </TouchableOpacity>
-                );
-              })}
-            </View>
+                )}
 
-            {/* Legal & Contact */}
-            <View style={styles.aboutLegalRow}>
-              <TouchableOpacity
-                testID="about-license-chip"
-                accessibilityRole="button"
-                accessibilityLabel="View Apache 2.0 License"
-                style={styles.aboutLegalChip}
-                onPress={() => handleOpenLink(GITHUB_LICENSE_URL)}
-                activeOpacity={0.75}
-              >
-                <Ionicons
-                  name="document-text-outline"
-                  size={13}
-                  color={COLORS.textSecondary}
-                />
-                <Text
-                  allowFontScaling={false}
-                  style={styles.aboutLegalChipText}
+                {onCheckForUpdates && (
+                  <TouchableOpacity
+                    testID="about-check-updates-row"
+                    accessibilityRole="button"
+                    accessibilityLabel="Check for app updates"
+                    style={styles.aboutRow}
+                    onPress={handleCheckUpdates}
+                    disabled={updateStatus === "checking"}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.aboutRowLeft}>
+                      <View
+                        style={[
+                          styles.aboutRowIconBadge,
+                          {
+                            backgroundColor: addOpacity(COLORS.primary, 0.14),
+                            borderColor: addOpacity(COLORS.primary, 0.35),
+                          },
+                        ]}
+                      >
+                        {updateStatus === "checking" ? (
+                          <ActivityIndicator
+                            size="small"
+                            color={COLORS.primary}
+                          />
+                        ) : (
+                          <Ionicons
+                            name="refresh-outline"
+                            size={18}
+                            color={COLORS.primary}
+                          />
+                        )}
+                      </View>
+                      <View style={styles.aboutRowTextCol}>
+                        <Text
+                          allowFontScaling={false}
+                          style={styles.aboutRowTitle}
+                        >
+                          Check for Updates
+                        </Text>
+                        <Text
+                          allowFontScaling={false}
+                          style={[
+                            styles.aboutRowDescription,
+                            updateStatus === "upToDate" &&
+                              styles.aboutRowDescriptionSuccess,
+                            updateStatus === "error" &&
+                              styles.aboutRowDescriptionError,
+                          ]}
+                        >
+                          {getUpdateDescription()}
+                        </Text>
+                      </View>
+                    </View>
+                    {updateStatus === "upToDate" ? (
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={18}
+                        color={COLORS.emerald}
+                      />
+                    ) : updateStatus === "error" ? (
+                      <Ionicons
+                        name="alert-circle-outline"
+                        size={18}
+                        color={COLORS.danger}
+                      />
+                    ) : (
+                      <Ionicons
+                        name="chevron-forward"
+                        size={16}
+                        color={COLORS.textMuted}
+                      />
+                    )}
+                  </TouchableOpacity>
+                )}
+              </View>
+            </>
+          )}
+
+          {/* Powered By / Open Science Credits */}
+          <Text allowFontScaling={false} style={styles.aboutSectionLabel}>
+            Powered By Open Science
+          </Text>
+          <View style={styles.aboutGroupCard}>
+            {DATA_SOURCES.map((source, index) => {
+              const visual = DATA_SOURCE_VISUALS[source.id] || {
+                icon: "globe-outline" as const,
+                color: COLORS.primary,
+              };
+              const isLast = index === DATA_SOURCES.length - 1;
+              return (
+                <TouchableOpacity
+                  key={source.id}
+                  testID={`about-source-${source.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open ${source.name} website`}
+                  style={[styles.aboutRow, !isLast && styles.aboutRowDivider]}
+                  onPress={() => handleOpenLink(source.url)}
+                  activeOpacity={0.75}
                 >
-                  {APP_LICENSE}
-                </Text>
-              </TouchableOpacity>
+                  <View style={styles.aboutRowLeft}>
+                    <View
+                      style={[
+                        styles.aboutRowIconBadge,
+                        {
+                          backgroundColor: addOpacity(visual.color, 0.14),
+                          borderColor: addOpacity(visual.color, 0.35),
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name={visual.icon}
+                        size={18}
+                        color={visual.color}
+                      />
+                    </View>
+                    <View style={styles.aboutRowTextCol}>
+                      <Text
+                        allowFontScaling={false}
+                        style={styles.aboutRowTitle}
+                      >
+                        {source.name}
+                      </Text>
+                      <Text
+                        allowFontScaling={false}
+                        style={styles.aboutRowDescription}
+                      >
+                        {source.description}
+                      </Text>
+                    </View>
+                  </View>
+                  <Ionicons
+                    name="open-outline"
+                    size={16}
+                    color={COLORS.textMuted}
+                  />
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
-              <TouchableOpacity
-                testID="about-privacy-chip"
-                accessibilityRole="button"
-                accessibilityLabel="View Privacy Policy"
-                style={styles.aboutLegalChip}
-                onPress={() => handleOpenLink(PRIVACY_POLICY_URL)}
-                activeOpacity={0.75}
-              >
-                <Ionicons
-                  name="shield-checkmark-outline"
-                  size={13}
-                  color={COLORS.textSecondary}
-                />
-                <Text
-                  allowFontScaling={false}
-                  style={styles.aboutLegalChipText}
-                >
-                  Privacy Policy
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                testID="about-contact-chip"
-                accessibilityRole="button"
-                accessibilityLabel="Contact developer by email"
-                style={styles.aboutLegalChip}
-                onPress={() => handleOpenLink(CONTACT_MAILTO_URL)}
-                activeOpacity={0.75}
-              >
-                <Ionicons
-                  name="mail-outline"
-                  size={13}
-                  color={COLORS.textSecondary}
-                />
-                <Text
-                  allowFontScaling={false}
-                  style={styles.aboutLegalChipText}
-                >
-                  Contact
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Colophon */}
-            <View style={styles.aboutColophon}>
-              <Text allowFontScaling={false} style={styles.aboutColophonText}>
-                Crafted with
+          {/* Legal & Contact */}
+          <View style={styles.aboutLegalRow}>
+            <TouchableOpacity
+              testID="about-license-chip"
+              accessibilityRole="button"
+              accessibilityLabel="View Apache 2.0 License"
+              style={styles.aboutLegalChip}
+              onPress={() => handleOpenLink(GITHUB_LICENSE_URL)}
+              activeOpacity={0.75}
+            >
+              <Ionicons
+                name="document-text-outline"
+                size={13}
+                color={COLORS.textSecondary}
+              />
+              <Text allowFontScaling={false} style={styles.aboutLegalChipText}>
+                {APP_LICENSE}
               </Text>
-              <Ionicons name="heart" size={11} color={COLORS.rose} />
-              <Text allowFontScaling={false} style={styles.aboutColophonText}>
-                by {APP_AUTHOR}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="about-privacy-chip"
+              accessibilityRole="button"
+              accessibilityLabel="View Privacy Policy"
+              style={styles.aboutLegalChip}
+              onPress={() => handleOpenLink(PRIVACY_POLICY_URL)}
+              activeOpacity={0.75}
+            >
+              <Ionicons
+                name="shield-checkmark-outline"
+                size={13}
+                color={COLORS.textSecondary}
+              />
+              <Text allowFontScaling={false} style={styles.aboutLegalChipText}>
+                Privacy Policy
               </Text>
-            </View>
-          </ScrollView>
-        </Animated.View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="about-contact-chip"
+              accessibilityRole="button"
+              accessibilityLabel="Contact developer by email"
+              style={styles.aboutLegalChip}
+              onPress={() => handleOpenLink(CONTACT_MAILTO_URL)}
+              activeOpacity={0.75}
+            >
+              <Ionicons
+                name="mail-outline"
+                size={13}
+                color={COLORS.textSecondary}
+              />
+              <Text allowFontScaling={false} style={styles.aboutLegalChipText}>
+                Contact
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Colophon */}
+          <View style={styles.aboutColophon}>
+            <Text allowFontScaling={false} style={styles.aboutColophonText}>
+              Crafted with
+            </Text>
+            <Ionicons name="heart" size={11} color={COLORS.rose} />
+            <Text allowFontScaling={false} style={styles.aboutColophonText}>
+              by {APP_AUTHOR}
+            </Text>
+          </View>
+        </ScrollView>
       </Animated.View>
-    );
-  },
-);
+    </Animated.View>
+  );
+};
+
+export const AboutModal: React.FC<AboutModalProps> = React.memo((props) => {
+  if (props.styles) {
+    return <AboutModalInner {...props} />;
+  }
+  return (
+    <WithScaleMetrics>
+      {(metrics) => <AboutModalInner {...props} metrics={metrics} />}
+    </WithScaleMetrics>
+  );
+});
 
 AboutModal.displayName = "AboutModal";
