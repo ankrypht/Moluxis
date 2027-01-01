@@ -1,4 +1,9 @@
 import { pubChemCircuitBreaker, PubChemThrottledError } from "./circuitBreaker";
+import {
+  APP_NAME,
+  CONTACT_EMAIL,
+  getAppVersion,
+} from "../../constants/distributions";
 
 interface QueuedTask<T> {
   fn: () => Promise<T>;
@@ -20,8 +25,9 @@ export class RequestQueue {
   private minSpacingMs = process.env.NODE_ENV === "test" ? 0 : 250;
   private defaultSpacingMs = process.env.NODE_ENV === "test" ? 0 : 250;
   private nextAllowedDispatchTime = 0;
-  private userAgent =
-    "Moluxis/2.0 (React-Native; contact: ankushsarkar128@gmail.com)";
+  private getUserAgent(): string {
+    return `${APP_NAME}/${getAppVersion()} (React-Native; contact: ${CONTACT_EMAIL})`;
+  }
 
   constructor(maxConcurrency = 2, minSpacingMs?: number) {
     this.maxConcurrency = maxConcurrency;
@@ -247,7 +253,7 @@ export class RequestQueue {
       const headers = new Headers(init?.headers || {});
       if (!headers.has("User-Agent")) {
         try {
-          headers.set("User-Agent", this.userAgent);
+          headers.set("User-Agent", this.getUserAgent());
         } catch {
           // Ignore in environments where setting User-Agent is disallowed
         }
@@ -292,19 +298,25 @@ export class RequestQueue {
 
           if (delayMs > 0) {
             await new Promise<void>((resolve, reject) => {
-              const timer = setTimeout(resolve, delayMs);
-              if (init?.signal) {
-                init.signal.addEventListener(
-                  "abort",
-                  () => {
-                    clearTimeout(timer);
-                    const abortErr = new Error("Request aborted");
-                    abortErr.name = "AbortError";
-                    reject(abortErr);
-                  },
-                  { once: true },
-                );
+              if (init?.signal?.aborted) {
+                const abortErr = new Error("Request aborted");
+                abortErr.name = "AbortError";
+                return reject(abortErr);
               }
+              const onRetryAbort = () => {
+                clearTimeout(timer);
+                init?.signal?.removeEventListener("abort", onRetryAbort);
+                const abortErr = new Error("Request aborted");
+                abortErr.name = "AbortError";
+                reject(abortErr);
+              };
+              const timer = setTimeout(() => {
+                init?.signal?.removeEventListener("abort", onRetryAbort);
+                resolve();
+              }, delayMs);
+              init?.signal?.addEventListener("abort", onRetryAbort, {
+                once: true,
+              });
             });
           }
           continue;
