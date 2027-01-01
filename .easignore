@@ -73,10 +73,12 @@ skills-lock.json
 # Google Play API credentials and reports
 *service-account*.json
 play-key.json
+google-play-key.json
 play-reports/
 
-# Maintenance scripts (not needed in production app bundle)
-scripts/
+# Maintenance scripts (keep build-time validator imported by app.config.js)
+scripts/*
+!scripts/release-notes-validator.js
 
 # CI/CD, Linters, and Formatters
 .github/

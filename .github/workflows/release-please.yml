@@ -1,3 +1,15 @@
+# Release Notes Sync Note:
+# `release-type: expo` bumps `package.json` version on the release-please PR,
+# but intentionally does NOT auto-edit `src/constants/releaseNotes.json`.
+# Before merging a release-please PR (and before EAS production builds), update
+# `src/constants/releaseNotes.json` (`version`, `releaseDate`, and non-empty
+# `features`/`improvements`/`fixes`). Both `.github/workflows/ci.yml`
+# (`npm run check:release-notes`) and `app.config.js` (production builds) enforce
+# this sync via `scripts/release-notes-validator.js`.
+# Note: Pushing the release notes commit to the release-please PR also triggers
+# the `ci.yml` pull_request checks (PRs opened by GITHUB_TOKEN do not trigger
+# downstream workflows automatically).
+
 on:
   push:
     branches:

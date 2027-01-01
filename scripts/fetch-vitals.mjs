@@ -1,81 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
-import { Buffer } from "node:buffer";
-
-const DEFAULT_PACKAGE_NAME = "com.ankushsarkar.moluxis";
-const OAUTH_TOKEN_URI = "https://oauth2.googleapis.com/token";
-const REPORTING_API_BASE =
-  "https://playdeveloperreporting.googleapis.com/v1beta1";
-const SCOPE = "https://www.googleapis.com/auth/playdeveloperreporting";
+import {
+  DEFAULT_PACKAGE_NAME,
+  REPORTING_API_BASE,
+  findKeyFile,
+  getAccessToken,
+} from "./play-auth.js";
 
 // Thresholds defined by Google Play Android Vitals
 const GOOGLE_THRESHOLDS = {
   anrRate: 0.0047, // 0.47% bad behavior threshold
   crashRate: 0.0109, // 1.09% bad behavior threshold
 };
-
-function findKeyFile() {
-  const envPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
-  if (envPath && fs.existsSync(envPath)) return envPath;
-
-  const candidates = [
-    "play-service-account.json",
-    "play-reports/play-service-account.json",
-    "scripts/play-service-account.json",
-    "service-account.json",
-    "play-key.json",
-  ];
-
-  for (const candidate of candidates) {
-    const fullPath = path.resolve(process.cwd(), candidate);
-    if (fs.existsSync(fullPath)) return fullPath;
-  }
-  return null;
-}
-
-async function getAccessToken(keyPath) {
-  const fileContent = fs.readFileSync(keyPath, "utf8");
-  const creds = JSON.parse(fileContent);
-
-  const now = Math.floor(Date.now() / 1000);
-  const header = { alg: "RS256", typ: "JWT" };
-  const claimSet = {
-    iss: creds.client_email,
-    scope: SCOPE,
-    aud: creds.token_uri || OAUTH_TOKEN_URI,
-    exp: now + 3600,
-    iat: now,
-  };
-
-  const base64UrlEncode = (obj) =>
-    Buffer.from(JSON.stringify(obj)).toString("base64url");
-
-  const unsignedToken = `${base64UrlEncode(header)}.${base64UrlEncode(claimSet)}`;
-
-  const signer = crypto.createSign("RSA-SHA256");
-  signer.update(unsignedToken);
-  signer.end();
-  const signature = signer.sign(creds.private_key, "base64url");
-
-  const jwt = `${unsignedToken}.${signature}`;
-
-  const res = await fetch(creds.token_uri || OAUTH_TOKEN_URI, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion: jwt,
-    }),
-  });
-
-  if (!res.ok) {
-    throw new Error(`OAuth failed (${res.status}): ${await res.text()}`);
-  }
-
-  const data = await res.json();
-  return data.access_token;
-}
 
 function getQueryTimeline(daysBack = 28) {
   // Google Play Vitals API has a 2-day freshness delay

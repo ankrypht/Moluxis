@@ -1,5 +1,9 @@
 import pkg from "./package.json";
 import releaseNotes from "./src/constants/releaseNotes.json";
+import {
+  assertValidReleaseNotes,
+  getVersionCode,
+} from "./scripts/release-notes-validator";
 
 const IS_DEV = process.env.APP_VARIANT === "development";
 const IS_PROD_BUILD =
@@ -7,30 +11,8 @@ const IS_PROD_BUILD =
   process.env.APP_VARIANT === "production";
 
 if (IS_PROD_BUILD) {
-  if (releaseNotes.version !== pkg.version) {
-    throw new Error(
-      `\n❌ PRODUCTION BUILD HALTED: Release notes version ("${releaseNotes.version}") does not match package.json version ("${pkg.version}").\n` +
-        `Please update src/constants/releaseNotes.json with your What's New notes before building for production.\n`,
-    );
-  }
-
-  const totalItems =
-    (releaseNotes.features?.length || 0) +
-    (releaseNotes.improvements?.length || 0) +
-    (releaseNotes.fixes?.length || 0);
-
-  if (totalItems === 0) {
-    throw new Error(
-      `\n❌ PRODUCTION BUILD HALTED: Release notes for v${pkg.version} in src/constants/releaseNotes.json have no highlights.\n` +
-        `Please add at least one feature, improvement, or fix.\n`,
-    );
-  }
+  assertValidReleaseNotes(releaseNotes, pkg.version);
 }
-
-const getVersionCode = (version) => {
-  const [major, minor, patch] = version.split(".").map(Number);
-  return major * 1000000 + minor * 1000 + patch;
-};
 
 export default {
   name: IS_DEV ? "Moluxis (Dev)" : "Moluxis",

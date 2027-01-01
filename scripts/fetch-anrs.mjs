@@ -1,13 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
-import { Buffer } from "node:buffer";
-
-const DEFAULT_PACKAGE_NAME = "com.ankushsarkar.moluxis";
-const OAUTH_TOKEN_URI = "https://oauth2.googleapis.com/token";
-const REPORTING_API_BASE =
-  "https://playdeveloperreporting.googleapis.com/v1beta1";
-const SCOPE = "https://www.googleapis.com/auth/playdeveloperreporting";
+import {
+  DEFAULT_PACKAGE_NAME,
+  REPORTING_API_BASE,
+  findKeyFile,
+  getAccessToken,
+} from "./play-auth.js";
 
 // Parse CLI options
 function parseArgs() {
@@ -66,91 +64,6 @@ Environment Variables:
   GOOGLE_APPLICATION_CREDENTIALS  Path to service account JSON key
   ANDROID_PACKAGE_NAME            Android package name (default: ${DEFAULT_PACKAGE_NAME})
 `);
-}
-
-function findKeyFile(explicitPath) {
-  if (explicitPath && fs.existsSync(explicitPath)) {
-    return explicitPath;
-  }
-
-  const envPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
-  if (envPath && fs.existsSync(envPath)) {
-    return envPath;
-  }
-
-  const candidates = [
-    "play-service-account.json",
-    "play-reports/play-service-account.json",
-    "scripts/play-service-account.json",
-    "service-account.json",
-    "play-key.json",
-    "google-play-key.json",
-  ];
-
-  for (const candidate of candidates) {
-    const fullPath = path.resolve(process.cwd(), candidate);
-    if (fs.existsSync(fullPath)) {
-      return fullPath;
-    }
-  }
-
-  return null;
-}
-
-async function getAccessToken(keyPath) {
-  const fileContent = fs.readFileSync(keyPath, "utf8");
-  const creds = JSON.parse(fileContent);
-
-  if (!creds.client_email || !creds.private_key) {
-    throw new Error(
-      "Invalid Service Account JSON key: missing client_email or private_key.",
-    );
-  }
-
-  const now = Math.floor(Date.now() / 1000);
-  const header = {
-    alg: "RS256",
-    typ: "JWT",
-  };
-
-  const claimSet = {
-    iss: creds.client_email,
-    scope: SCOPE,
-    aud: creds.token_uri || OAUTH_TOKEN_URI,
-    exp: now + 3600,
-    iat: now,
-  };
-
-  const base64UrlEncode = (obj) =>
-    Buffer.from(JSON.stringify(obj)).toString("base64url");
-
-  const unsignedToken = `${base64UrlEncode(header)}.${base64UrlEncode(claimSet)}`;
-
-  const signer = crypto.createSign("RSA-SHA256");
-  signer.update(unsignedToken);
-  signer.end();
-  const signature = signer.sign(creds.private_key, "base64url");
-
-  const jwt = `${unsignedToken}.${signature}`;
-
-  const tokenResponse = await fetch(creds.token_uri || OAUTH_TOKEN_URI, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion: jwt,
-    }),
-  });
-
-  if (!tokenResponse.ok) {
-    const errorBody = await tokenResponse.text();
-    throw new Error(
-      `Failed to get Google OAuth token (${tokenResponse.status}): ${errorBody}`,
-    );
-  }
-
-  const tokenData = await tokenResponse.json();
-  return tokenData.access_token;
 }
 
 function getPastDateParams(daysBack = 30) {
