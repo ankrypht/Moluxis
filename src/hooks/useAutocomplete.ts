@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { fetchAutocomplete } from "../services/pubchem/api";
 import { isAbortError } from "../services/pubchem/utils";
 
@@ -105,14 +105,26 @@ export const useAutocomplete = () => {
     }, 300);
   }, []);
 
-  return {
-    searchText,
-    setSearchText,
-    suggestions,
-    setSuggestions,
-    showSuggestions,
-    setShowSuggestions,
-    handleTextChange,
-    clearSuggestions,
-  };
+  return useMemo(
+    () => ({
+      searchText,
+      setSearchText,
+      suggestions,
+      setSuggestions,
+      showSuggestions,
+      setShowSuggestions,
+      handleTextChange,
+      clearSuggestions,
+    }),
+    [
+      searchText,
+      setSearchText,
+      suggestions,
+      setSuggestions,
+      showSuggestions,
+      setShowSuggestions,
+      handleTextChange,
+      clearSuggestions,
+    ],
+  );
 };

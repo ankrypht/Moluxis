@@ -199,4 +199,12 @@ describe("useAutocomplete", () => {
       expect(result.current.showSuggestions).toBe(false);
     });
   });
+
+  it("returns a referentially stable object across re-renders when state is unchanged", () => {
+    const { result, rerender } = renderHook(() => useAutocomplete());
+    const firstResult = result.current;
+
+    rerender({});
+    expect(result.current).toBe(firstResult);
+  });
 });
