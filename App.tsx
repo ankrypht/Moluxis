@@ -19,7 +19,10 @@ import {
   SavedCompoundItem,
 } from "./src/types";
 import { getDefaultStructureFormat } from "./src/utils/structure";
+import { getMoleculeKey } from "./src/utils/moleculeKey";
 import { ScaleMetricsProvider, useScaleMetrics } from "./src/utils/scaling";
+import { registerCompoundStorageAppStateFlush } from "./src/services/storage/compoundStorage";
+import { registerDiskCacheAppStateFlush } from "./src/services/storage/moleculeDiskCache";
 import { useMoleculeSearch } from "./src/hooks/useMoleculeSearch";
 import { useCompoundHistoryAndBookmarks } from "./src/hooks/useCompoundHistoryAndBookmarks";
 import {
@@ -64,6 +67,12 @@ const EMPTY_SAVED_ITEMS: SavedCompoundItem[] = [];
 export default function App() {
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
+    const unregisterCompoundStorage = registerCompoundStorageAppStateFlush();
+    const unregisterDiskCache = registerDiskCacheAppStateFlush();
+    return () => {
+      unregisterCompoundStorage();
+      unregisterDiskCache();
+    };
   }, []);
 
   return (
@@ -101,7 +110,7 @@ function MoleculeExplorer() {
   const [showControls, setShowControls] = useState(true);
 
   // Keyed derived state: immediately defaults cleanly on molecule change without render-phase setters
-  const currentMoleculeKey = moleculeData?.cid || moleculeData?.name || null;
+  const currentMoleculeKey = getMoleculeKey(moleculeData);
 
   const [userFormatSelection, setUserFormatSelection] = useState<{
     moleculeKey: string | null;
@@ -429,15 +438,14 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
 
   const lastMoleculeKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    const currentKey = moleculeData?.cid || moleculeData?.name || null;
-    if (currentKey === null && isLoading) return;
-    if (currentKey !== lastMoleculeKeyRef.current) {
-      lastMoleculeKeyRef.current = currentKey;
+    if (currentMoleculeKey === null && isLoading) return;
+    if (currentMoleculeKey !== lastMoleculeKeyRef.current) {
+      lastMoleculeKeyRef.current = currentMoleculeKey;
       setSearchText(moleculeData?.name || "");
       clearSuggestions();
     }
   }, [
-    moleculeData?.cid,
+    currentMoleculeKey,
     moleculeData?.name,
     isLoading,
     setSearchText,
@@ -676,6 +684,7 @@ const MoleculeExplorerContent = React.memo(function MoleculeExplorerContent({
     refreshVersionNotice,
   } = useNotificationsAndUpdates({
     bookmarks,
+    isLoadingStorage,
     onSelectMolecule: handleSelectSuggestion,
     onOpenBookmarks: handleOpenBookmarksFromLink,
     onOpenCategory: handleOpenCategoryFromLink,

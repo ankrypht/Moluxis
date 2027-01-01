@@ -98,20 +98,7 @@ function findBundledMolecule(term: string): MoleculeInfo | null {
   if (!bundledGetter) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require("../constants/bundledMoleculeData");
-    if (typeof mod.getBundledMolecule === "function") {
-      bundledGetter = mod.getBundledMolecule;
-    } else {
-      // Fallback for tests mocking BUNDLED_MOLECULES directly
-      bundledGetter = (t: string) => {
-        const norm = t.trim().toLowerCase();
-        const trim = t.trim();
-        return (
-          mod.BUNDLED_MOLECULES?.[norm] ||
-          mod.BUNDLED_MOLECULES_BY_CID?.[trim] ||
-          null
-        );
-      };
-    }
+    bundledGetter = mod.getBundledMolecule;
   }
   return bundledGetter ? bundledGetter(term) : null;
 }

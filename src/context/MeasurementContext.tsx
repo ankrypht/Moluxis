@@ -23,7 +23,6 @@ export interface MeasurementStatusContextValue {
   handleCloseMeasure: () => void;
   handleAtomPicked: (atom: PickedAtom) => void;
   handleMeasurePanelLayout: (size: { width: number; height: number }) => void;
-  resetMeasurement: () => void;
 }
 
 export interface MeasurementDetailsContextValue {
@@ -45,7 +44,6 @@ const defaultStatusValue: MeasurementStatusContextValue = {
   handleCloseMeasure: () => {},
   handleAtomPicked: () => {},
   handleMeasurePanelLayout: () => {},
-  resetMeasurement: () => {},
 };
 
 const defaultDetailsValue: MeasurementDetailsContextValue = {
@@ -102,7 +100,6 @@ export const MeasurementProvider: React.FC<MeasurementProviderProps> = ({
       handleCloseMeasure: measurement.handleCloseMeasure,
       handleAtomPicked: measurement.handleAtomPicked,
       handleMeasurePanelLayout: measurement.handleMeasurePanelLayout,
-      resetMeasurement: measurement.resetMeasurement,
     }),
     [
       measurement.isMeasuring,
@@ -112,7 +109,6 @@ export const MeasurementProvider: React.FC<MeasurementProviderProps> = ({
       measurement.handleCloseMeasure,
       measurement.handleAtomPicked,
       measurement.handleMeasurePanelLayout,
-      measurement.resetMeasurement,
     ],
   );
 

@@ -43,14 +43,34 @@ let initPromise: Promise<CacheIndexEntry[]> | null = null;
 let saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let hasPendingIndexWrite = false;
 let ensuredDirUri: string | null = null;
+let appStateFlushSubscription: { remove: () => void } | null = null;
 
-// Auto-flush pending metadata updates when app transitions to background or inactive
-if (typeof AppState !== "undefined" && AppState?.addEventListener) {
-  AppState.addEventListener("change", (state) => {
-    if (state === "background" || state === "inactive") {
-      flushDiskCacheIndex().catch(() => {});
-    }
-  });
+/**
+ * Registers an AppState listener that flushes pending disk cache index metadata when
+ * the app transitions to background or inactive. Safe to call multiple times (idempotent).
+ * Returns a cleanup function that removes the listener.
+ */
+export function registerDiskCacheAppStateFlush(): () => void {
+  if (
+    !appStateFlushSubscription &&
+    typeof AppState !== "undefined" &&
+    AppState?.addEventListener
+  ) {
+    appStateFlushSubscription = AppState.addEventListener("change", (state) => {
+      if (state === "background" || state === "inactive") {
+        flushDiskCacheIndex().catch(() => {});
+      }
+    });
+  }
+  return unregisterDiskCacheAppStateFlush;
+}
+
+/**
+ * Removes the AppState flush listener if registered.
+ */
+export function unregisterDiskCacheAppStateFlush(): void {
+  appStateFlushSubscription?.remove();
+  appStateFlushSubscription = null;
 }
 
 function getCacheDirUri(): string | null {

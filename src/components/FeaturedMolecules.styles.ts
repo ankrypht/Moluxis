@@ -1,20 +1,16 @@
 import { StyleSheet } from "react-native";
 import { COLORS, addOpacity } from "../constants/colors";
-import {
-  BREAKPOINTS,
-  getResponsiveContainerMaxWidth,
-  SHADOWS,
-} from "../constants/theme";
+import { getResponsiveContainerMaxWidth, SHADOWS } from "../constants/theme";
 import { ScaleMetrics } from "../utils/scaling";
 
 export const getFeaturedMoleculesCoreStyles = ({
   width,
   height,
   isLandscape,
+  isPhoneLandscape,
   scaleSize,
   hScaleSize,
 }: ScaleMetrics) => {
-  const isPhoneLandscape = isLandscape && height < BREAKPOINTS.TABLET;
   const containerMaxWidth = getResponsiveContainerMaxWidth(
     width,
     height,
@@ -250,6 +246,3 @@ export const getFeaturedMoleculesCoreStyles = ({
 export type FeaturedMoleculesCoreStyles = ReturnType<
   typeof getFeaturedMoleculesCoreStyles
 >;
-
-export const getFeaturedMoleculesStyles = getFeaturedMoleculesCoreStyles;
-export type FeaturedMoleculesStyles = FeaturedMoleculesCoreStyles;

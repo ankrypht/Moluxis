@@ -46,13 +46,22 @@ const VALID_CATEGORIES = new Set<FeaturedCategoryKey>([
 
 export interface UseNotificationsAndUpdatesOptions {
   bookmarks: SavedCompoundItem[];
+  isLoadingStorage?: boolean;
   onSelectMolecule: (query: string) => void;
   onOpenBookmarks: () => void;
   onOpenCategory: (category: FeaturedCategoryKey) => void;
 }
 
+function getBookmarksSignature(bookmarks: SavedCompoundItem[]): string {
+  if (!bookmarks.length) return "";
+  return bookmarks
+    .map((b) => `${b.cid || ""}:${b.name}:${b.timestamp || 0}`)
+    .join("|");
+}
+
 export function useNotificationsAndUpdates({
   bookmarks,
+  isLoadingStorage = false,
   onSelectMolecule,
   onOpenBookmarks,
   onOpenCategory,
@@ -86,6 +95,7 @@ export function useNotificationsAndUpdates({
 
   const handledResponseIdsRef = useRef<Set<string>>(new Set());
   const hasHandledInitialUrlRef = useRef(false);
+  const lastScheduledBookmarksSigRef = useRef<string | null>(null);
 
   const handleDeepLinkUrl = useCallback((rawUrl: string) => {
     if (!rawUrl || typeof rawUrl !== "string") return;
@@ -260,9 +270,20 @@ export function useNotificationsAndUpdates({
     };
   }, []);
 
-  // Reschedule 14-day bookmark retention reminder whenever bookmarks change or app returns to foreground
+  // Reschedule 14-day bookmark retention reminder once storage resolves and whenever bookmarks change
   useEffect(() => {
-    scheduleBookmarkRetentionReminder(bookmarks).catch(() => {});
+    if (isLoadingStorage) return;
+
+    const signature = getBookmarksSignature(bookmarks);
+    if (lastScheduledBookmarksSigRef.current !== signature) {
+      lastScheduledBookmarksSigRef.current = signature;
+      scheduleBookmarkRetentionReminder(bookmarks).catch(() => {});
+    }
+  }, [bookmarks, isLoadingStorage]);
+
+  // Reset the 14-day bookmark retention timer when app returns to foreground
+  useEffect(() => {
+    if (isLoadingStorage) return;
 
     const appStateSub = AppState.addEventListener("change", (nextState) => {
       if (nextState === "active") {
@@ -273,7 +294,7 @@ export function useNotificationsAndUpdates({
     return () => {
       appStateSub.remove();
     };
-  }, [bookmarks]);
+  }, [isLoadingStorage]);
 
   // Listen for notification taps (foreground/background + cold start) and moluxis:// deep links
   useEffect(() => {

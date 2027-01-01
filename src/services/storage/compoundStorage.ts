@@ -11,14 +11,34 @@ const MAX_BOOKMARKS_ITEMS = 100;
 let pendingHistoryToWrite: SavedCompoundItem[] | null = null;
 let historyWriteTimer: ReturnType<typeof setTimeout> | null = null;
 let hasHydratedHistory = false;
+let appStateFlushSubscription: { remove: () => void } | null = null;
 
-// Auto-flush pending search history when app transitions to background or inactive
-if (typeof AppState !== "undefined" && AppState?.addEventListener) {
-  AppState.addEventListener("change", (state) => {
-    if (state === "background" || state === "inactive") {
-      flushRecentHistory().catch(() => {});
-    }
-  });
+/**
+ * Registers an AppState listener that flushes pending search history when the app
+ * transitions to background or inactive. Safe to call multiple times (idempotent).
+ * Returns a cleanup function that removes the listener.
+ */
+export function registerCompoundStorageAppStateFlush(): () => void {
+  if (
+    !appStateFlushSubscription &&
+    typeof AppState !== "undefined" &&
+    AppState?.addEventListener
+  ) {
+    appStateFlushSubscription = AppState.addEventListener("change", (state) => {
+      if (state === "background" || state === "inactive") {
+        flushRecentHistory().catch(() => {});
+      }
+    });
+  }
+  return unregisterCompoundStorageAppStateFlush;
+}
+
+/**
+ * Removes the AppState flush listener if registered.
+ */
+export function unregisterCompoundStorageAppStateFlush(): void {
+  appStateFlushSubscription?.remove();
+  appStateFlushSubscription = null;
 }
 
 /**

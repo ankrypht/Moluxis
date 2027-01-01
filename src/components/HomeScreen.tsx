@@ -1,19 +1,7 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import {
-  View,
-  ScrollView,
-  type ScrollViewInstance,
-  NativeSyntheticEvent,
-  NativeScrollEvent,
-} from "react-native";
+import React, { useMemo } from "react";
+import { View, ScrollView } from "react-native";
 import { useScaleMetrics } from "../utils/scaling";
-import { BREAKPOINTS } from "../constants/theme";
+import { useRestoreScrollOffset } from "../hooks/useRestoreScrollOffset";
 import { SavedCompoundItem } from "../types";
 import { normalizeCompoundName } from "../utils/compound";
 import { FeaturedCategoryKey } from "../constants/featuredMolecules";
@@ -102,58 +90,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(
       [passedStyles, ownStyles],
     );
 
-    const { height, isLandscape } = metrics;
-    const isPhoneLandscape = isLandscape && height < BREAKPOINTS.TABLET;
-    const scrollViewRef = useRef<ScrollViewInstance>(null);
-    const hasRestoredScrollRef = useRef(false);
-    const restoreScrollRafRef = useRef<number | null>(null);
-
-    useEffect(() => {
-      return () => {
-        if (restoreScrollRafRef.current !== null) {
-          cancelAnimationFrame(restoreScrollRafRef.current);
-          restoreScrollRafRef.current = null;
-        }
-      };
-    }, []);
-
-    const [initialScrollOffset] = useState(
-      () => propsInitialScrollOffset ?? getSavedShowcaseScrollOffset(),
-    );
-
-    const handleScroll = useCallback(
-      (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-        const offsetY = Math.max(0, event.nativeEvent.contentOffset.y);
-        setSavedShowcaseScrollOffset(offsetY);
-        onScrollOffsetChange?.(offsetY);
-      },
-      [onScrollOffsetChange],
-    );
-
-    const handleContentSizeChange = useCallback(
-      (_contentWidth: number, contentHeight: number) => {
-        if (
-          initialScrollOffset > 0 &&
-          !hasRestoredScrollRef.current &&
-          contentHeight > 0
-        ) {
-          if (contentHeight >= initialScrollOffset) {
-            hasRestoredScrollRef.current = true;
-          }
-          if (restoreScrollRafRef.current !== null) {
-            cancelAnimationFrame(restoreScrollRafRef.current);
-          }
-          restoreScrollRafRef.current = requestAnimationFrame(() => {
-            restoreScrollRafRef.current = null;
-            scrollViewRef.current?.scrollTo({
-              y: initialScrollOffset,
-              animated: false,
-            });
-          });
-        }
-      },
-      [initialScrollOffset],
-    );
+    const { isPhoneLandscape } = metrics;
+    const {
+      scrollViewRef,
+      contentOffset,
+      handleScroll,
+      handleContentSizeChange,
+    } = useRestoreScrollOffset({
+      axis: "y",
+      initialOffset: propsInitialScrollOffset,
+      getSavedOffset: getSavedShowcaseScrollOffset,
+      setSavedOffset: setSavedShowcaseScrollOffset,
+      onScrollOffsetChange,
+    });
 
     const recentItems = useMemo(() => {
       const itemMap = new Map<string, SavedCompoundItem>();
@@ -202,11 +151,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(
           ref={scrollViewRef}
           testID="featured-molecules-scroll"
           showsVerticalScrollIndicator={false}
-          contentOffset={
-            initialScrollOffset > 0
-              ? { x: 0, y: initialScrollOffset }
-              : undefined
-          }
+          contentOffset={contentOffset}
           onScroll={handleScroll}
           scrollEventThrottle={64}
           onContentSizeChange={handleContentSizeChange}

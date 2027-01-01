@@ -6,6 +6,7 @@ import React, {
 } from "react";
 import { Dimensions, PixelRatio, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BREAKPOINTS } from "../constants/theme";
 
 // Reference dimensions from Samsung S24
 export const REFERENCE_WIDTH = 360;
@@ -22,6 +23,7 @@ export interface ScaleMetrics {
   width: number;
   height: number;
   isLandscape: boolean;
+  isPhoneLandscape: boolean;
   insets: Insets;
   scaleSize: (size: number, factor?: number) => number;
   hScaleSize: (size: number) => number;
@@ -51,6 +53,7 @@ export const getScaleMetrics = (
   insets: Insets,
 ): ScaleMetrics => {
   const isLandscape = width > height;
+  const isPhoneLandscape = isLandscape && height < BREAKPOINTS.TABLET;
 
   // Swap reference dimensions based on orientation to maintain the 'optimized' look
   const refWidth = isLandscape ? REFERENCE_HEIGHT : REFERENCE_WIDTH;
@@ -65,6 +68,7 @@ export const getScaleMetrics = (
     width,
     height,
     isLandscape,
+    isPhoneLandscape,
     insets,
     scaleSize: scaleSizeFn,
     hScaleSize,

@@ -12,7 +12,6 @@ interface UseAppLayoutStylesOptions {
     height: number;
     isLandscape: boolean;
   };
-  measurementPanelWrapperStyle?: ViewStyle;
 }
 
 export function useAppLayoutStyles({
@@ -22,7 +21,6 @@ export function useAppLayoutStyles({
   showShareModal,
   showDisplayOptions,
   measurePanelSize,
-  measurementPanelWrapperStyle,
 }: UseAppLayoutStylesOptions) {
   const dynamicViewerContainerStyle = useMemo<ViewStyle>(() => {
     if (isMeasuring) {
@@ -31,11 +29,7 @@ export function useAppLayoutStyles({
         const panelWidth =
           hasMatchingSize && measurePanelSize.width > 0
             ? measurePanelSize.width
-            : measurementPanelWrapperStyle &&
-                "width" in measurementPanelWrapperStyle &&
-                typeof measurementPanelWrapperStyle.width === "number"
-              ? measurementPanelWrapperStyle.width
-              : 360;
+            : 360;
         return {
           right: panelWidth,
           bottom: 0,
@@ -61,7 +55,6 @@ export function useAppLayoutStyles({
     measurePanelSize.width,
     measurePanelSize.height,
     measurePanelSize.isLandscape,
-    measurementPanelWrapperStyle,
   ]);
 
   const dynamicHeaderContainerStyle = useMemo<ViewStyle>(

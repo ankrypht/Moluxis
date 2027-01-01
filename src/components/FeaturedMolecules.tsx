@@ -1,19 +1,5 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import {
-  View,
-  Text,
-  ScrollView,
-  type ScrollViewInstance,
-  TouchableOpacity,
-  NativeSyntheticEvent,
-  NativeScrollEvent,
-} from "react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { View, Text, ScrollView, TouchableOpacity } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
   FeaturedMolecule,
@@ -26,9 +12,9 @@ import {
   getFeaturedMoleculesCoreStyles,
 } from "./FeaturedMolecules.styles";
 import { useScaleMetrics } from "../utils/scaling";
+import { useRestoreScrollOffset } from "../hooks/useRestoreScrollOffset";
 import { COLORS, addOpacity } from "../constants/colors";
 import { triggerSelectionHaptic } from "../utils/haptics";
-import { BREAKPOINTS } from "../constants/theme";
 
 // Module-level persistent state
 let savedShowcaseScrollOffset = 0;
@@ -124,22 +110,21 @@ export const FeaturedMolecules: React.FC<FeaturedMoleculesProps> = React.memo(
           : ownStyles!,
       [passedStyles, ownStyles],
     );
-    const { width, height, isLandscape } = metrics;
-    const isPhoneLandscape =
-      passedIsPhoneLandscape ?? (isLandscape && height < BREAKPOINTS.TABLET);
+    const { width, isLandscape } = metrics;
+    const isPhoneLandscape = passedIsPhoneLandscape ?? metrics.isPhoneLandscape;
 
-    const categoryTabsScrollRef = useRef<ScrollViewInstance>(null);
-    const hasRestoredTabsScrollRef = useRef(false);
-    const restoreTabsScrollRafRef = useRef<number | null>(null);
-
-    useEffect(() => {
-      return () => {
-        if (restoreTabsScrollRafRef.current !== null) {
-          cancelAnimationFrame(restoreTabsScrollRafRef.current);
-          restoreTabsScrollRafRef.current = null;
-        }
-      };
-    }, []);
+    const {
+      scrollViewRef: categoryTabsScrollRef,
+      contentOffset: categoryTabsContentOffset,
+      handleScroll: handleCategoryTabsScroll,
+      handleContentSizeChange: handleCategoryTabsContentSizeChange,
+    } = useRestoreScrollOffset({
+      axis: "x",
+      initialOffset: propsInitialCategoryScrollOffset,
+      getSavedOffset: getSavedCategoryTabsScrollOffset,
+      setSavedOffset: setSavedCategoryTabsScrollOffset,
+      onScrollOffsetChange: onCategoryScrollOffsetChange,
+    });
 
     const [selectedCategory, setSelectedCategory] =
       useState<FeaturedCategoryKey>(
@@ -163,45 +148,6 @@ export const FeaturedMolecules: React.FC<FeaturedMoleculesProps> = React.memo(
         onCategoryChange?.(category);
       },
       [onCategoryChange],
-    );
-
-    const [initialCategoryScrollOffset] = useState(
-      () =>
-        propsInitialCategoryScrollOffset ?? getSavedCategoryTabsScrollOffset(),
-    );
-
-    const handleCategoryTabsScroll = useCallback(
-      (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-        const offsetX = Math.max(0, event.nativeEvent.contentOffset.x);
-        setSavedCategoryTabsScrollOffset(offsetX);
-        onCategoryScrollOffsetChange?.(offsetX);
-      },
-      [onCategoryScrollOffsetChange],
-    );
-
-    const handleCategoryTabsContentSizeChange = useCallback(
-      (contentWidth: number, _contentHeight: number) => {
-        if (
-          initialCategoryScrollOffset > 0 &&
-          !hasRestoredTabsScrollRef.current &&
-          contentWidth > 0
-        ) {
-          if (contentWidth >= initialCategoryScrollOffset) {
-            hasRestoredTabsScrollRef.current = true;
-          }
-          if (restoreTabsScrollRafRef.current !== null) {
-            cancelAnimationFrame(restoreTabsScrollRafRef.current);
-          }
-          restoreTabsScrollRafRef.current = requestAnimationFrame(() => {
-            restoreTabsScrollRafRef.current = null;
-            categoryTabsScrollRef.current?.scrollTo({
-              x: initialCategoryScrollOffset,
-              animated: false,
-            });
-          });
-        }
-      },
-      [initialCategoryScrollOffset],
     );
 
     const activeCategory = useMemo(
@@ -374,11 +320,7 @@ export const FeaturedMolecules: React.FC<FeaturedMoleculesProps> = React.memo(
             testID="category-tabs-scroll"
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentOffset={
-              initialCategoryScrollOffset > 0
-                ? { x: initialCategoryScrollOffset, y: 0 }
-                : undefined
-            }
+            contentOffset={categoryTabsContentOffset}
             onScroll={handleCategoryTabsScroll}
             scrollEventThrottle={64}
             onContentSizeChange={handleCategoryTabsContentSizeChange}

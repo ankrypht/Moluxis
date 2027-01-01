@@ -28,7 +28,6 @@ export const getStyles = (width: number, height: number, insets: Insets) => {
         bgOpacity: 0.88,
         borderRadius: 22,
         padding: 5,
-        shadowPreset: "island",
       }),
       alignItems: "center",
       width: "auto",

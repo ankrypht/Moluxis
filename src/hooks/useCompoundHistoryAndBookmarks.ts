@@ -30,7 +30,6 @@ export interface UseCompoundHistoryAndBookmarksReturn {
   removeBookmark: (name: string) => Promise<void>;
   clearBookmarks: () => Promise<void>;
   isBookmarked: (name?: string | null) => boolean;
-  refresh: () => Promise<void>;
 }
 
 export const useCompoundHistoryAndBookmarks =
@@ -41,30 +40,6 @@ export const useCompoundHistoryAndBookmarks =
     const mutationVersionRef = useRef(0);
     const isMountedRef = useRef(true);
     const isHydratedRef = useRef(false);
-
-    const refresh = useCallback(async () => {
-      const currentVersion = ++mutationVersionRef.current;
-      try {
-        const [savedHistory, savedBookmarks] = await Promise.all([
-          getRecentHistory(),
-          getBookmarks(),
-        ]);
-        isHydratedRef.current = true;
-        if (
-          isMountedRef.current &&
-          currentVersion === mutationVersionRef.current
-        ) {
-          setHistory(savedHistory);
-          setBookmarks(savedBookmarks);
-        }
-      } catch (error) {
-        console.warn("Error refreshing history and bookmarks:", error);
-      } finally {
-        if (isMountedRef.current) {
-          setIsLoadingStorage(false);
-        }
-      }
-    }, []);
 
     useEffect(() => {
       isMountedRef.current = true;
@@ -80,11 +55,19 @@ export const useCompoundHistoryAndBookmarks =
             isMountedRef.current &&
             currentVersion === mutationVersionRef.current
           ) {
-            setHistory(savedHistory);
-            setBookmarks(savedBookmarks);
+            setHistory((prev) =>
+              prev.length === 0 && savedHistory.length === 0
+                ? prev
+                : savedHistory,
+            );
+            setBookmarks((prev) =>
+              prev.length === 0 && savedBookmarks.length === 0
+                ? prev
+                : savedBookmarks,
+            );
           }
         } catch (error) {
-          console.warn("Error refreshing history and bookmarks:", error);
+          console.warn("Error loading history and bookmarks:", error);
         } finally {
           if (isMountedRef.current) {
             setIsLoadingStorage(false);
@@ -226,6 +209,5 @@ export const useCompoundHistoryAndBookmarks =
       removeBookmark: handleRemoveBookmark,
       clearBookmarks: handleClearBookmarks,
       isBookmarked,
-      refresh,
     };
   };

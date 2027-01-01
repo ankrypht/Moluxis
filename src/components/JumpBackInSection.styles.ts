@@ -1,19 +1,16 @@
 import { StyleSheet } from "react-native";
 import { COLORS, addOpacity } from "../constants/colors";
-import {
-  BREAKPOINTS,
-  getResponsiveContainerMaxWidth,
-} from "../constants/theme";
+import { getResponsiveContainerMaxWidth } from "../constants/theme";
 import { ScaleMetrics } from "../utils/scaling";
 
 export const getJumpBackInSectionStyles = ({
   width,
   height,
   isLandscape,
+  isPhoneLandscape,
   scaleSize,
   hScaleSize,
 }: ScaleMetrics) => {
-  const isPhoneLandscape = isLandscape && height < BREAKPOINTS.TABLET;
   const containerMaxWidth = getResponsiveContainerMaxWidth(
     width,
     height,

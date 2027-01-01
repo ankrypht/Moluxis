@@ -120,8 +120,6 @@ export interface MoleculeViewerProps {
   styles?: MoleculeViewerStyles & Partial<HomeScreenStyles>;
   onSelectMolecule?: (query: string) => void;
   topOffset?: number;
-  initialScrollOffset?: number;
-  onScrollOffsetChange?: (offset: number) => void;
   history?: SavedCompoundItem[];
   bookmarks?: SavedCompoundItem[];
   onOpenHistory?: (initialTab?: "history" | "bookmarks") => void;
@@ -150,8 +148,6 @@ const MoleculeViewerInner = forwardRef<
       styles: passedStyles,
       onSelectMolecule,
       topOffset,
-      initialScrollOffset,
-      onScrollOffsetChange,
       history,
       bookmarks,
       onOpenHistory,
@@ -744,8 +740,6 @@ const MoleculeViewerInner = forwardRef<
                   : undefined
               }
               topOffset={topOffset}
-              initialScrollOffset={initialScrollOffset}
-              onScrollOffsetChange={onScrollOffsetChange}
               history={history}
               bookmarks={bookmarks}
               onOpenHistory={onOpenHistory}

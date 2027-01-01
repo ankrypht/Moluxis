@@ -33,6 +33,7 @@ import { StructureControlsStyles } from "./StructureControls.styles";
 import { triggerImpactLight, triggerSelectionHaptic } from "../utils/haptics";
 import { useAutocomplete } from "../hooks/useAutocomplete";
 import { useScaleMetrics } from "../utils/scaling";
+import { getMoleculeKey } from "../utils/moleculeKey";
 
 export interface FloatingHeaderProps {
   searchInputRef?: React.RefObject<TextInputInstance | null>;
@@ -141,7 +142,7 @@ export const FloatingHeader: React.FC<FloatingHeaderProps> = React.memo(
     const onFocus = props.onFocus ?? handleDefaultFocus;
 
     const lastMoleculeKeyRef = useRef<string | null>(null);
-    const currentKey = moleculeData?.cid || moleculeData?.name || null;
+    const currentKey = getMoleculeKey(moleculeData);
 
     useEffect(() => {
       if (isControlled) return;

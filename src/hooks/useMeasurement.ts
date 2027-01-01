@@ -21,6 +21,7 @@ import {
 } from "../utils/geometry";
 import { triggerMeasurementHaptic } from "../utils/haptics";
 import { has3dStructure } from "../utils/structure";
+import { getMoleculeKey } from "../utils/moleculeKey";
 import { MoleculeViewerRef } from "../components/MoleculeViewer";
 
 export const EMPTY_MEASURE_PANEL_SIZE = {
@@ -46,7 +47,7 @@ export function useMeasurement({
   isLandscape,
   onStartMeasuring,
 }: UseMeasurementOptions) {
-  const currentMoleculeKey = moleculeData?.cid || moleculeData?.name || null;
+  const currentMoleculeKey = getMoleculeKey(moleculeData);
   const [measuringMoleculeKey, setMeasuringMoleculeKey] = useState<
     string | null
   >(null);
@@ -92,7 +93,7 @@ export function useMeasurement({
     [isLandscape],
   );
 
-  const resetMeasurement = useCallback(() => {
+  const handleCloseMeasure = useCallback(() => {
     lastAtomPickTimeRef.current = 0;
     setMeasuringMoleculeKey(null);
     setIsMeasuringState(false);
@@ -100,15 +101,13 @@ export function useMeasurement({
     setMeasurePanelSizeState(EMPTY_MEASURE_PANEL_SIZE);
   }, []);
 
-  const handleCloseMeasure = resetMeasurement;
-
   const prevMoleculeKeyRef = useRef<string | null>(currentMoleculeKey);
   useEffect(() => {
     if (prevMoleculeKeyRef.current !== currentMoleculeKey) {
       prevMoleculeKeyRef.current = currentMoleculeKey;
-      resetMeasurement();
+      handleCloseMeasure();
     }
-  }, [currentMoleculeKey, resetMeasurement]);
+  }, [currentMoleculeKey, handleCloseMeasure]);
 
   const measurementData = useMemo<MeasurementData | null>(() => {
     const count = getRequiredAtomCount(measurementMode);
@@ -261,6 +260,5 @@ export function useMeasurement({
     handleRemoveAtom,
     handleClearMeasurements,
     handleAtomPicked,
-    resetMeasurement,
   };
 }

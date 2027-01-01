@@ -30,7 +30,6 @@ export const getFloatingDockStyles = ({
         bgOpacity: 0.88,
         borderRadius: isLandscape ? 22 : 32,
         padding: 5,
-        shadowPreset: "dock",
       }),
       width: isLandscape ? "auto" : "94%",
       maxWidth: isLandscape ? scaleSize(68) : scaleSize(390),

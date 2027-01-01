@@ -38,6 +38,7 @@ import {
   triggerSelectionHaptic,
 } from "../utils/haptics";
 import { formatSubscriptFormula } from "../utils/formula";
+import { getMoleculeKey } from "../utils/moleculeKey";
 import { useBottomSheetAnimation } from "../hooks/useModalAnimation";
 import { Alert } from "./CustomAlert";
 
@@ -87,20 +88,9 @@ const ShareExportModalInner: React.FC<
   });
 
   const [isSharingImage, setIsSharingImage] = useState(false);
-  const [pendingShareSnapshot, setPendingShareSnapshot] = useState(false);
   const hasAttemptedCaptureRef = useRef(false);
-  const [prevVisible, setPrevVisible] = useState(visible);
-  const moleculeKey = moleculeData
-    ? `${moleculeData.cid || ""}:${moleculeData.codId || ""}:${moleculeData.name || ""}`
-    : null;
+  const moleculeKey = getMoleculeKey(moleculeData);
   const prevMoleculeKeyRef = useRef<string | null>(moleculeKey);
-
-  if (visible !== prevVisible) {
-    setPrevVisible(visible);
-    if (visible) {
-      setPendingShareSnapshot(false);
-    }
-  }
 
   useEffect(() => {
     if (!visible) {
@@ -138,29 +128,6 @@ const ShareExportModalInner: React.FC<
     onRefreshSnapshot,
     moleculeKey,
   ]);
-
-  // If user tapped share snapshot while it was capturing, share once ready
-  useEffect(() => {
-    if (pendingShareSnapshot && snapshotUri && moleculeData) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setPendingShareSnapshot(false);
-      setIsSharingImage(true);
-      shareSnapshotImage(snapshotUri, moleculeData.name)
-        .then((ok) => {
-          if (!ok) {
-            Alert.alert(
-              "Share Failed",
-              "Could not share the 3D snapshot image. Please try again.",
-              [{ text: "OK" }],
-              { type: "error" },
-            );
-          }
-        })
-        .finally(() => {
-          setIsSharingImage(false);
-        });
-    }
-  }, [pendingShareSnapshot, snapshotUri, moleculeData]);
 
   const handleShareDetails = useCallback(async () => {
     if (!moleculeData) return;
@@ -204,10 +171,6 @@ const ShareExportModalInner: React.FC<
             { type: "error" },
           );
         }
-      } else if (!onCaptureFullSnapshot && !snapshotUri) {
-        // Trigger capture and wait (legacy fallback)
-        setPendingShareSnapshot(true);
-        onRefreshSnapshot();
       } else {
         Alert.alert(
           "Snapshot Unavailable",
@@ -226,7 +189,7 @@ const ShareExportModalInner: React.FC<
     } finally {
       setIsSharingImage(false);
     }
-  }, [moleculeData, onCaptureFullSnapshot, snapshotUri, onRefreshSnapshot]);
+  }, [moleculeData, onCaptureFullSnapshot, snapshotUri]);
 
   const handleSharePubChem = useCallback(async () => {
     if (!moleculeData) return;

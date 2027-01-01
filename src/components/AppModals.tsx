@@ -13,24 +13,7 @@ import { UpdateAvailableModal } from "./UpdateAvailableModal";
 import { WhatsNewModal } from "./WhatsNewModal";
 import { CustomAlertModal } from "./CustomAlert";
 
-import { HistoryBookmarksModalStyles } from "./HistoryBookmarksModal.styles";
-import { ShareExportModalStyles } from "./ShareExportModal.styles";
-import { AboutModalStyles } from "./AboutModal.styles";
-import { UpdateAvailableModalStyles } from "./UpdateAvailableModal.styles";
-import { WhatsNewModalStyles } from "./WhatsNewModal.styles";
-import type { DevTestModalStyles } from "./DevTestModal.styles";
-import { CustomAlertStyles } from "./CustomAlert.styles";
-
-export type AppModalsStyles = HistoryBookmarksModalStyles &
-  ShareExportModalStyles &
-  AboutModalStyles &
-  UpdateAvailableModalStyles &
-  WhatsNewModalStyles &
-  DevTestModalStyles &
-  CustomAlertStyles;
-
 export interface AppModalsProps {
-  styles?: Partial<AppModalsStyles>;
   insets: EdgeInsets;
   height: number;
   isLandscape: boolean;
@@ -87,7 +70,6 @@ interface ShareExportModalHostProps {
   moleculeViewerRef: RefObject<MoleculeViewerRef | null>;
   currentMoleculeKey: string | null;
   snapshotCapturedRef: RefObject<((dataUri: string | null) => void) | null>;
-  styles?: ShareExportModalStyles;
   isLandscape: boolean;
   height: number;
 }
@@ -99,7 +81,6 @@ const ShareExportModalHost: React.FC<ShareExportModalHostProps> = ({
   moleculeViewerRef,
   currentMoleculeKey,
   snapshotCapturedRef,
-  styles,
   isLandscape,
   height,
 }) => {
@@ -131,7 +112,6 @@ const ShareExportModalHost: React.FC<ShareExportModalHostProps> = ({
       onRefreshSnapshot={handleCaptureSnapshot}
       onCaptureFullSnapshot={handleCaptureFullSnapshot}
       onResetSnapshot={resetSnapshot}
-      styles={styles}
       isLandscape={isLandscape}
       height={height}
     />
@@ -150,7 +130,6 @@ function renderDevTestModal(
 
 export const AppModals: React.FC<AppModalsProps> = React.memo(
   function AppModals({
-    styles,
     insets,
     height,
     isLandscape,
@@ -206,7 +185,6 @@ export const AppModals: React.FC<AppModalsProps> = React.memo(
             onClearBookmarks={onClearBookmarks}
             isBookmarked={isBookmarked}
             initialTab={historyModalTab}
-            styles={styles ? (styles as any) : undefined}
             isLandscape={isLandscape}
             height={height}
           />
@@ -221,7 +199,6 @@ export const AppModals: React.FC<AppModalsProps> = React.memo(
             moleculeViewerRef={moleculeViewerRef}
             currentMoleculeKey={currentMoleculeKey}
             snapshotCapturedRef={snapshotCapturedRef}
-            styles={styles ? (styles as any) : undefined}
             isLandscape={isLandscape}
             height={height}
           />
@@ -234,7 +211,6 @@ export const AppModals: React.FC<AppModalsProps> = React.memo(
             onClose={onCloseAboutModal}
             onOpenWhatsNew={onOpenWhatsNew}
             onCheckForUpdates={onCheckForUpdates}
-            styles={styles ? (styles as any) : undefined}
             isLandscape={isLandscape}
             height={height}
           />
@@ -246,7 +222,6 @@ export const AppModals: React.FC<AppModalsProps> = React.memo(
             visible={showUpdateModal}
             releaseInfo={releaseInfo}
             onDismiss={dismissUpdateModal}
-            styles={styles ? (styles as any) : undefined}
           />
         )}
 
@@ -256,7 +231,6 @@ export const AppModals: React.FC<AppModalsProps> = React.memo(
             visible={showWhatsNewModal}
             releaseNotes={whatsNewNotes}
             onClose={dismissWhatsNewModal}
-            styles={styles ? (styles as any) : undefined}
           />
         )}
 
@@ -266,7 +240,6 @@ export const AppModals: React.FC<AppModalsProps> = React.memo(
           renderDevTestModal({
             visible: showDevTestModal,
             onClose: onCloseDevTestModal,
-            styles: styles ? (styles as any) : undefined,
             bookmarks,
             onPreviewUpdateModal: openPreviewUpdateModal,
             onPreviewWhatsNewModal: openPreviewWhatsNewModal,
@@ -275,10 +248,7 @@ export const AppModals: React.FC<AppModalsProps> = React.memo(
           })}
 
         {/* THEMED CUSTOM ALERT POPUP */}
-        <CustomAlertModal
-          styles={styles ? (styles as any) : undefined}
-          insets={insets}
-        />
+        <CustomAlertModal insets={insets} />
       </>
     );
   },
