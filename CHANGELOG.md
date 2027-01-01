@@ -1,5 +1,31 @@
 # Changelog
 
+## [2.2.2](https://github.com/ankrypht/Moluxis/compare/v2.2.1...v2.2.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **alert:** keep exit animations pure and guard unmounted callbacks ([092c8dc](https://github.com/ankrypht/Moluxis/commit/092c8dc533648966c16117e24e1e9ac8452e2535))
+* **cache:** migrate molecule disk cache to per-CID files with byte quotas ([d0aaffb](https://github.com/ankrypht/Moluxis/commit/d0aaffba79bd705cf502e8c241e638b4a880ca20))
+* **info-sheet:** check all property fields and preserve zero TPSA/LogP ([e17aded](https://github.com/ankrypht/Moluxis/commit/e17adedd442129e11b116bb919a2dd988d336a5f))
+* **measurement:** reset measurement state across molecule switches ([31191e5](https://github.com/ankrypht/Moluxis/commit/31191e5d2179b3eafe7912d542b892d103b16d70))
+* **pubchem:** strip SDF tags, handle HTTP faults, and fetch structure first ([0db0302](https://github.com/ankrypht/Moluxis/commit/0db030284d43e70dd2d7f3eb9a6f76700f01b664))
+* **pubchem:** sync User-Agent version and clean up retry abort listener ([120df3f](https://github.com/ankrypht/Moluxis/commit/120df3f063015a50c938d05f2cc00e9e65aae491))
+* **search:** hydrate metadata in background, harden 2D fetch, and preserve state on failure ([34e4ae0](https://github.com/ankrypht/Moluxis/commit/34e4ae017fa7ededd3d173136a22cd7ba05db3a9))
+* **share,info-sheet:** surface share/snapshot errors and safely open external links ([381bd49](https://github.com/ankrypht/Moluxis/commit/381bd49c98f708609d89ba5ca7434038cde59192))
+* **storage:** prevent cold-start history overwrite and dedupe FlatList alias keys ([e69cc33](https://github.com/ankrypht/Moluxis/commit/e69cc3358a39b513aa299f22afdc606b6d483cfc))
+* **system-ui:** force Android nav bar re-hide on resume and track keyboard metrics ([4512550](https://github.com/ankrypht/Moluxis/commit/4512550e5162ce5b37ec4d9b8246781b9440ff0f))
+* **ui:** reset overlays on switch, unify autocomplete/back handling, and fix landscape layout ([df7757a](https://github.com/ankrypht/Moluxis/commit/df7757a642ea3c6928d49e8c952ce53c04b2c491))
+* **updates:** fix deep-link replay, offline update tap, and update error UI ([fe2621f](https://github.com/ankrypht/Moluxis/commit/fe2621f02d4a473a5c07c3cb4cfc165fd525424a))
+* **viewer:** harden WebView recovery, picking, rendering, and externalize 3Dmol asset ([949c3bc](https://github.com/ankrypht/Moluxis/commit/949c3bc0295f509c6fbabd0ba428952de03e54c4))
+
+
+### Performance Improvements
+
+* **autocomplete:** memoize useAutocomplete return object ([0a95d7d](https://github.com/ankrypht/Moluxis/commit/0a95d7d675a0f5c8ac010ad30f5659cd5999cc2a))
+* **startup:** enable inlineRequires and lazy-load spotlight catalog ([c1ec5b1](https://github.com/ankrypht/Moluxis/commit/c1ec5b1adb5305b16f82bd922d6f04e96283e858))
+* **ui,scaling:** centralize ScaleMetricsProvider and defer heavy mounts ([e776f8c](https://github.com/ankrypht/Moluxis/commit/e776f8c1081ea6dcc69b282eda7947e24fb2f711))
+
 ## [2.2.1](https://github.com/ankrypht/Moluxis/compare/v2.2.0...v2.2.1) (2026-11-20)
 
 
